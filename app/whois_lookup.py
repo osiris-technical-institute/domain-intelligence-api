@@ -10,6 +10,7 @@ Chain (per request, first success wins):
 Each step has its own short timeout so a single hanging source
 cannot block the whole request.  IANA bootstrap is cached 24h.
 """
+from datetime import datetime, timezone
 import asyncio
 import time
 import logging
@@ -37,10 +38,12 @@ _FALLBACK_RDAP_SERVERS = {
     "info":   "https://rdap.identitydigital.services/rdap/",
     "biz":    "https://rdap.nic.biz/",
     "io":     "https://rdap.identitydigital.services/rdap/",
-    "co":     "https://rdap.nic.co/",
+    "co":     "https://rdap.registry.co/co/",
+    "ch":     "https://rdap.nic.ch/",
+    "li":     "https://rdap.nic.ch/",
     "ai":     "https://rdap.nic.ai/",
-    "app":    "https://rdap.nic.google/",
-    "dev":    "https://rdap.nic.google/",
+    "app":    "https://pubapi.registry.google/rdap/",
+    "dev":    "https://pubapi.registry.google/rdap/",
     "xyz":    "https://rdap.centralnic.com/xyz/",
     "online": "https://rdap.centralnic.com/online/",
     "site":   "https://rdap.centralnic.com/site/",
@@ -66,7 +69,7 @@ _PORT43_SERVERS = {
     "info":   "whois.afilias.net",
     "biz":    "whois.nic.biz",
     "io":     "whois.nic.io",
-    "co":     "whois.nic.co",
+    "co":     "whois.registry.co",
     "ai":     "whois.nic.ai",
     "app":    "whois.nic.google",
     "dev":    "whois.nic.google",
@@ -186,6 +189,40 @@ _NAMESERVER_ALIASES = ("name server", "nserver", "nameserver", "name servers")
 _WHOIS_REFERRAL = re.compile(r"^\s*(?:whois|refer)\s*:\s*(\S+)\s*$", re.IGNORECASE | re.MULTILINE)
 
 
+# Port-43 registries write dates in their own formats ("30/10/2002 00:00:00",
+# "Fri Feb 24 1995", "20000825 20:31:02", "2010-07-04 03:53:30 +03:00", ...).
+# RDAP already returns ISO 8601, so port-43 dates are converted to the same
+# "YYYY-MM-DDTHH:MM:SSZ" form. Unrecognised values are returned unchanged.
+_DATE_FORMATS = (
+    "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S.%f%z",
+    "%Y-%m-%d %H:%M:%S %z", "%Y-%m-%d %H:%M:%S%z",
+    "%Y-%m-%d %H:%M:%S", "%Y-%m-%d",
+    "%Y%m%d %H:%M:%S", "%Y%m%d",
+    "%d/%m/%Y %H:%M:%S", "%d/%m/%Y",
+    "%d.%m.%Y %H:%M:%S", "%d.%m.%Y",
+    "%Y/%m/%d %H:%M:%S", "%Y/%m/%d",
+    "%Y.%m.%d %H:%M:%S", "%Y.%m.%d",
+    "%d-%b-%Y %H:%M:%S", "%d-%b-%Y",
+    "%a %b %d %Y", "%a %b %d %H:%M:%S %Y",
+)
+_TZ_SUFFIX = re.compile(r"\s*(?:\((?:[A-Z]{2,5})\)|UTC|GMT|[A-Z]{3,4}T)$")
+
+
+def _iso_date(value):
+    if not value or not isinstance(value, str):
+        return value
+    v = _TZ_SUFFIX.sub("", value.strip())
+    for fmt in _DATE_FORMATS:
+        try:
+            dt = datetime.strptime(v, fmt)
+        except ValueError:
+            continue
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return value
+
+
 def _parse_port43(raw: str, domain: str) -> Optional[dict]:
     """Tolerant key/value parser for port-43 WHOIS text. Returns None on obvious miss."""
     if not raw or not raw.strip():
@@ -237,6 +274,8 @@ def _parse_port43(raw: str, domain: str) -> Optional[dict]:
 
     out["status"] = status_set
     out["nameservers"] = ns_set
+    for k in ("created", "updated", "expires"):
+        out[k] = _iso_date(out[k])
     # Return None if we got essentially nothing useful (likely a thin registrar response)
     if not any([out["registrar"], out["created"], out["expires"], out["nameservers"], out["status"]]):
         return None
