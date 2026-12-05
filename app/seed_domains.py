@@ -14,17 +14,21 @@ CATEGORIES = {
         "google.com", "microsoft.com", "apple.com", "amazon.com", "meta.com",
         "openai.com", "anthropic.com", "nvidia.com", "ibm.com", "oracle.com",
         "intel.com", "amd.com", "qualcomm.com", "samsung.com", "tesla.com",
+        "chatgpt.com",
     ],
     "Cloud & Infrastructure": [
         "aws.amazon.com", "cloudflare.com", "vercel.com", "render.com", "fly.io",
         "supabase.com", "firebase.google.com", "heroku.com", "digitalocean.com",
         "linode.com", "vultr.com", "hetzner.com", "ovh.com", "scaleway.com",
+        "netlify.com",
     ],
     "Developer Tools": [
         "github.com", "gitlab.com", "bitbucket.org", "atlassian.com", "jira.com",
         "jetbrains.com", "docker.com", "kubernetes.io", "npmjs.com", "pypi.org",
         "rust-lang.org", "python.org", "nodejs.org", "go.dev", "java.com",
         "vscode.dev", "stackoverflow.com", "huggingface.co", "replicate.com",
+        "datadoghq.com", "pagerduty.com", "sentry.io", "circleci.com", "jenkins.io",
+        "hashicorp.com",
     ],
     "SaaS & Productivity": [
         "slack.com", "notion.so", "figma.com", "airtable.com", "asana.com",
@@ -40,6 +44,7 @@ CATEGORIES = {
     ],
     "Email Providers": [
         "gmail.com", "outlook.com", "yahoo.com", "proton.me", "fastmail.com",
+        "icloud.com",
     ],
     "Search & Browsers": [
         "duckduckgo.com", "bing.com", "brave.com", "kagi.com", "mozilla.org",
@@ -60,9 +65,12 @@ CATEGORIES = {
         "paypal.com", "stripe.com", "square.com", "plaid.com", "wise.com",
         "revolut.com", "chase.com", "wellsfargo.com", "bankofamerica.com",
         "americanexpress.com", "visa.com", "mastercard.com",
+        "robinhood.com", "venmo.com", "citi.com", "capitalone.com", "fidelity.com",
     ],
     "Crypto": [
         "coinbase.com", "binance.com", "kraken.com", "etherscan.io",
+        "opensea.io", "metamask.io", "ledger.com", "trezor.io", "blockchain.com",
+        "uniswap.org",
     ],
     "E-commerce": [
         "shopify.com", "etsy.com", "ebay.com", "walmart.com", "target.com",
@@ -83,6 +91,18 @@ CATEGORIES = {
     "Security": [
         "cisco.com", "paloaltonetworks.com", "crowdstrike.com", "splunk.com",
         "fortinet.com", "okta.com", "duo.com", "1password.com",
+        "proofpoint.com", "mimecast.com", "qualys.com", "trendmicro.com",
+        "kaspersky.com", "sophos.com", "bitdefender.com", "tenable.com", "rapid7.com",
+        "sentinelone.com", "darktrace.com", "malwarebytes.com", "barracuda.com",
+        "wiz.io", "snyk.io", "auth0.com", "bitwarden.com",
+    ],
+    # Added 2026-10-03 with the Security additions above: report pages Google already
+    # showed in search (GSC, May-Oct 2026) that weren't in this list.
+    "Security Research & Tools": [
+        "intigriti.com", "bugcrowd.com", "virustotal.com", "shodan.io", "censys.io",
+        "greynoise.io", "abuseipdb.com", "kali.org", "nmap.org", "wireshark.org",
+        "metasploit.com", "portswigger.net", "tryhackme.com", "hackthebox.com",
+        "sans.org", "mitre.org",
     ],
     "Domain & Hosting": [
         "godaddy.com", "namecheap.com", "porkbun.com", "name.com",
