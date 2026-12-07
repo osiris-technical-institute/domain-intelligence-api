@@ -11,7 +11,7 @@ A FastAPI service that runs the five lookups in parallel and returns one JSON ob
 
 - **Website and live demo:** <https://oti-labs.com/domain-intelligence-api>
 - **Free web report for any domain:** `https://oti-labs.com/report/{domain}`, e.g. <https://oti-labs.com/report/stripe.com>
-- **API key and pricing:** [RapidAPI listing](https://rapidapi.com/osiris-technical-institute-osiris-technical-institute-default/api/domain-intelligence-api)
+- **API keys and pricing:** <https://oti-labs.com/domain-intelligence-api#pricing> (free RapidAPI key, prepaid credits, monthly RapidAPI plans, bulk lists on Apify)
 - **OpenAPI spec:** [`rapidapi/openapi.json`](rapidapi/openapi.json)
 
 ---
@@ -24,7 +24,14 @@ The public demo returns the full aggregate result, limited to 5 requests per IP 
 curl -s https://oti-labs.com/demo/example.com | jq
 ```
 
-## Use it (RapidAPI key)
+## Use it
+
+There are two kinds of key. Both work on every endpoint and return the same JSON.
+
+- **RapidAPI key:** free plan with 1,000 requests a month, or a monthly plan. Call `domain-intelligence-api.p.rapidapi.com`.
+- **OTI Labs key** (`oti_...`, prepaid credits): call `https://oti-labs.com` on the same paths and send the key as `X-OTI-Key` (or `Authorization: Bearer oti_...`).
+
+### With a RapidAPI key
 
 ```bash
 curl -s "https://domain-intelligence-api.p.rapidapi.com/lookup/example.com" \
@@ -58,11 +65,27 @@ const res = await fetch("https://domain-intelligence-api.p.rapidapi.com/lookup/e
 const data = await res.json();
 ```
 
+### With an OTI Labs key
+
+```bash
+curl -s "https://oti-labs.com/lookup/example.com" -H "X-OTI-Key: YOUR_OTI_KEY"
+```
+
+```python
+import requests
+
+r = requests.get("https://oti-labs.com/lookup/example.com",
+                 headers={"X-OTI-Key": "YOUR_OTI_KEY"}, timeout=30)
+print(r.headers.get("X-Credits-Remaining"), r.json()["whois"]["registrar"])
+```
+
+Each successful (2xx) response uses one credit and carries an `X-Credits-Remaining` header. Failed calls are refunded. A key with no credits left gets `402`; an unknown or revoked key gets `401`. Keys are limited to 120 requests a minute.
+
 ---
 
 ## MCP server
 
-AI agents and assistants can use the API as tools through the hosted MCP server at `https://oti-labs.com/mcp` (Streamable HTTP, registry name `com.oti-labs/domain-intelligence`). No key is needed for the first 1,000 lookups a month per IP. After that, send a RapidAPI key in the `X-RapidAPI-Key` header; its free plan adds 1,000 a month.
+AI agents and assistants can use the API as tools through the hosted MCP server at `https://oti-labs.com/mcp` (Streamable HTTP, registry name `com.oti-labs/domain-intelligence`). No key is needed for the first 1,000 lookups a month per IP. After that, send an API key: an OTI Labs key as `X-OTI-Key`, or a RapidAPI key as `X-RapidAPI-Key` (its free plan adds 1,000 a month). Either also works as `Authorization: Bearer`.
 
 ```bash
 claude mcp add --transport http domain-intelligence https://oti-labs.com/mcp
@@ -130,7 +153,23 @@ Successful results are cached in Redis per section. Failed lookups are not cache
 | Subdomains | 24 hours |
 | Email security | 1 hour |
 
-## Pricing (RapidAPI)
+## Pricing
+
+Every option includes every endpoint. All options: <https://oti-labs.com/domain-intelligence-api#pricing>
+
+**Free:** a RapidAPI key on the BASIC plan (1,000 requests a month), 1,000 keyless MCP lookups a month, and unlimited web reports at `https://oti-labs.com/report/{domain}`.
+
+**Prepaid credits (OTI Labs key):** no subscription, credits don't expire, one key for the REST API and the MCP server. Sold through Polar, which handles payment and sales tax.
+
+| Pack | Price | Per 1,000 requests |
+|------|-------|--------------------|
+| 50,000 credits | $10 | $0.20 |
+| 150,000 credits | $25 | $0.17 |
+| 1,000,000 credits | $100 | $0.10 |
+
+**Bulk lists on Apify:** paste a list of domains and pay per domain checked: [Domain Enrichment](https://apify.com/otilabs/domain-enrichment) ($3 per 1,000), [WHOIS & Domain Age](https://apify.com/otilabs/whois-domain-age) and [Email Security Audit](https://apify.com/otilabs/email-security-audit) ($1.50 per 1,000).
+
+**Monthly plans on RapidAPI:**
 
 | Plan | Price | Requests / month | Rate limit | Overage |
 |------|-------|------------------|------------|---------|
@@ -139,7 +178,7 @@ Successful results are cached in Redis per section. Failed lookups are not cache
 | **ULTRA** | $39.99/mo | 500,000 | 300 / min | $0.0002 / request |
 | **MEGA** | $149.99/mo | 5,000,000 | 1,000 / min | $0.0001 / request |
 
-Every plan includes every endpoint. Cached responses count toward the quota like fresh ones. RapidAPI also applies its own bandwidth fee above 10 GB a month. Subscribe on the [RapidAPI pricing page](https://rapidapi.com/osiris-technical-institute-osiris-technical-institute-default/api/domain-intelligence-api/pricing).
+Cached responses count toward the quota like fresh ones. RapidAPI also applies its own bandwidth fee above 10 GB a month. Subscribe on the [RapidAPI pricing page](https://rapidapi.com/osiris-technical-institute-osiris-technical-institute-default/api/domain-intelligence-api/pricing).
 
 ---
 
@@ -152,7 +191,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 127.0.0.1 --port 8001
 ```
 
-Needs Redis; the default is `redis://127.0.0.1:6379/0`. Put Caddy or nginx in front for TLS. The included [`domain-intel.service`](domain-intel.service) is the systemd unit used in production.
+Needs Redis; the default is `redis://127.0.0.1:6379/0`. Put Caddy or nginx in front for TLS. OTI Labs keys and credits belong to the hosted service and aren't part of this repo; a self-hosted copy is protected by `RAPIDAPI_PROXY_SECRET` (or left open). The included [`domain-intel.service`](domain-intel.service) is the systemd unit used in production.
 
 | Variable | Purpose |
 |----------|---------|
@@ -182,7 +221,7 @@ app/
   logging_config.py   JSON logging
   timeouts.py         Per-section timeouts
 mcp/
-  server.py           MCP server (tools that call the API through RapidAPI)
+  server.py           MCP server (keyless quota, RapidAPI keys and OTI Labs keys)
   server.json         MCP Registry entry
 glama.json            Glama listing maintainers
 rapidapi/

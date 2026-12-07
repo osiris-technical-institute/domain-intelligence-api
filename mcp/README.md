@@ -5,7 +5,11 @@ An [MCP](https://modelcontextprotocol.io) server that gives AI agents and assist
 - **Hosted endpoint:** `https://oti-labs.com/mcp` (Streamable HTTP)
 - **Registry name:** `com.oti-labs/domain-intelligence` (also on [Smithery](https://smithery.ai/servers/oti-labs/domain-intelligence))
 - **No key to start:** 1,000 lookups a month per IP (per /64 for IPv6), up to 10 a minute. Hosted connectors that call from their provider's shared addresses (Claude, ChatGPT, the Smithery gateway) share one pool per provider: 10,000 a month, up to 120 a minute. Keyless use on the hosted server stops at 2,000 calls a day in total and resets at 00:00 UTC.
-- **After that:** add a RapidAPI key in the `X-RapidAPI-Key` header (or `Authorization: Bearer <key>`). Calls then count on your RapidAPI plan; the free plan adds another 1,000 a month: [get a key](https://rapidapi.com/osiris-technical-institute-osiris-technical-institute-default/api/domain-intelligence-api/pricing).
+- **After that:** add an API key ([all options](https://oti-labs.com/domain-intelligence-api#pricing)):
+  - an **OTI Labs key** (`oti_...`, prepaid credits from $10 for 50,000 lookups, no subscription) in the `X-OTI-Key` header. One credit per successful lookup; results carry a `_credits` note with what's left. The same key works on the REST API.
+  - a **RapidAPI key** in the `X-RapidAPI-Key` header. Calls count on your RapidAPI plan; the free plan adds another 1,000 a month.
+
+  Either kind also works as `Authorization: Bearer <key>`, and an `oti_` key sent as `X-RapidAPI-Key` is recognised too (handy where a client only offers that field, such as Smithery).
 
 ## Tools
 
@@ -22,7 +26,7 @@ All tools are read-only.
 
 ## Setup
 
-These work without a key. To use a RapidAPI key, add the header shown at the end of this section.
+These work without a key. To use a key, add the header shown at the end of this section.
 
 **Claude Code**
 
@@ -80,7 +84,7 @@ claude mcp add --transport http domain-intelligence https://oti-labs.com/mcp
 }
 ```
 
-**Adding a RapidAPI key.** Claude Code: append `--header "X-RapidAPI-Key: YOUR_KEY"`. Cursor, VS Code and Windsurf: add `"headers": { "X-RapidAPI-Key": "YOUR_KEY" }` next to the URL. `mcp-remote`: add `"--header", "X-RapidAPI-Key:YOUR_KEY"` to `args`.
+**Adding a key.** Claude Code: append `--header "X-OTI-Key: YOUR_KEY"`. Cursor, VS Code and Windsurf: add `"headers": { "X-OTI-Key": "YOUR_KEY" }` next to the URL. `mcp-remote`: add `"--header", "X-OTI-Key:YOUR_KEY"` to `args`. For a RapidAPI key, use `X-RapidAPI-Key` as the header name instead.
 
 ## Example prompts
 
@@ -91,7 +95,7 @@ claude mcp add --transport http domain-intelligence https://oti-labs.com/mcp
 
 ## Self-hosting
 
-The server is one file. Keyed calls go through RapidAPI with the caller's key; keyless calls go to `DI_INTERNAL_BASE` with `RAPIDAPI_PROXY_SECRET` and are counted in Redis (`REDIS_URL`):
+The server is one file. RapidAPI keys go through RapidAPI. OTI Labs keys (`oti_...`) go to `DI_INTERNAL_BASE`, which checks the key and its credits. Keyless calls go to `DI_INTERNAL_BASE` with `RAPIDAPI_PROXY_SECRET` and are counted in Redis (`REDIS_URL`):
 
 ```bash
 pip install -r requirements.txt
