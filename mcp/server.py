@@ -5,6 +5,9 @@ RapidAPI with the caller's own RapidAPI key, so every call is an ordinary RapidA
 counted, quota-limited and billed on the caller's plan. Send the key as the
 `X-RapidAPI-Key` header (or `Authorization: Bearer <key>`).
 
+An OTI Labs key (`oti_...`, prepaid credits) can be sent the same way; those calls go straight to
+the API, which checks the key and takes one credit per successful lookup.
+
 Without a key, calls run keyless: 1,000 lookups per IP per calendar month (UTC) at up to 10 a
 minute, the same as RapidAPI's free plan. IPv6 clients are counted per /64. Hosted clients that
 call from their provider's shared addresses (Claude and ChatGPT connectors, the Smithery gateway)
@@ -72,7 +75,10 @@ OWN_KEY_HINT = {
     "openai": "send a free RapidAPI key as X-RapidAPI-Key from a client that can set headers (Claude Code, Cursor, VS Code, Windsurf)",
     "smithery": "add a free RapidAPI key as X-RapidAPI-Key in this server's connection settings on Smithery",
 }
-VERSION = "1.2.2"
+VERSION = "1.3.0"
+# OTI Labs keys (prepaid packs, metered keys) are checked and charged by the API itself.
+OTI_KEY_PREFIX = "oti_"
+BUY_URL = "https://oti-labs.com/domain-intelligence-api#packs"
 LISTING = ("https://rapidapi.com/osiris-technical-institute-osiris-technical-institute-default"
            "/api/domain-intelligence-api")
 PRICING = LISTING + "/pricing"
@@ -122,7 +128,7 @@ def _clean_domain(domain: str) -> str:
 
 def _api_key(ctx: Context) -> str:
     headers = ctx.headers or {}
-    key = (headers.get("x-rapidapi-key") or "").strip()
+    key = (headers.get("x-oti-key") or headers.get("x-rapidapi-key") or "").strip()
     if not key:
         auth = (headers.get("authorization") or "").strip()
         if auth.lower().startswith("bearer "):
@@ -143,10 +149,37 @@ def _rds():
 
 
 async def _fetch(ctx: Context, path: str, params: dict | None = None) -> dict[str, Any]:
-    """With a key (or in test mode): the API through RapidAPI. Without one: keyless quota."""
-    if _api_key(ctx) or TEST_PROXY_SECRET:
+    """An OTI Labs key (oti_...): the API directly, paid from the key's credits. Any other key (or
+    test mode): the API through RapidAPI. No key: keyless quota."""
+    key = _api_key(ctx)
+    if key.startswith(OTI_KEY_PREFIX):
+        return await _call_oti(key, path, params)
+    if key or TEST_PROXY_SECRET:
         return await _call(ctx, path, params)
     return await _keyless(ctx, path, params)
+
+
+async def _call_oti(key: str, path: str, params: dict | None) -> dict[str, Any]:
+    headers = {"X-OTI-Key": key, "User-Agent": f"oti-labs-domain-intelligence-mcp/{VERSION}"}
+    try:
+        r = await _http().get(f"{INTERNAL_BASE}{path}", params=params or None, headers=headers)
+    except httpx.TimeoutException:
+        raise ToolError("The lookup timed out. Try again; repeat lookups are served from cache.")
+    except httpx.HTTPError as e:
+        raise ToolError(f"Could not reach the API: {type(e).__name__}.")
+    if r.status_code in (401, 402):
+        try:
+            detail = r.json().get("detail") or ""
+        except ValueError:
+            detail = ""
+        raise ToolError(detail or f"The OTI Labs key was rejected (HTTP {r.status_code}): {BUY_URL}")
+    if r.status_code == 429:
+        raise ToolError("Too many requests per minute for this key. Wait a moment and try again.")
+    data = _parse(r)
+    left = r.headers.get("x-credits-remaining")
+    if left and left.isdigit():
+        data["_credits"] = f"{int(left):,} credits left on this OTI Labs key."
+    return data
 
 
 _openai = {"nets": [], "mtime": None, "checked": None}
