@@ -13,7 +13,8 @@ minute, the same as RapidAPI's free plan. IPv6 clients are counted per /64. Host
 call from their provider's shared addresses (Claude and ChatGPT connectors, the Smithery gateway)
 share one pool per provider: 10,000 a month at up to 120 a minute. All keyless use together stops
 at 2,000 calls a day. Keyless calls go straight to the local API (not through RapidAPI) and are counted in
-Redis. When they run out, a free RapidAPI key gives 1,000 more.
+Redis. When they run out, an API key keeps it going: a free RapidAPI key (1,000 more a month)
+or prepaid OTI Labs credits.
 
 Run:  uvicorn server:app --host 127.0.0.1 --port 8002 --proxy-headers
 Test against a local API instead of RapidAPI: set DI_API_BASE and DI_PROXY_SECRET.
@@ -25,7 +26,7 @@ import json
 import os
 import re
 import time
-from typing import Any
+from typing import Annotated, Any
 
 import httpx
 import redis.asyncio as aioredis
@@ -33,6 +34,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import Icon, ToolAnnotations
+from pydantic import Field
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 
@@ -69,20 +71,32 @@ CLOUDFLARE_RANGES = [ipaddress.ip_network(n) for n in (
     "2a06:98c0::/29", "2c0f:f248::/32")]
 SMITHERY_WORKER = "smithery.ai"
 PROVIDER_LABEL = {"anthropic": "Claude", "openai": "ChatGPT", "smithery": "Smithery"}
-# How a user of each platform gets their own allowance (a RapidAPI key sent as a header).
+# How a user of each platform gets their own allowance (an API key sent as a header).
 OWN_KEY_HINT = {
-    "anthropic": "send a free RapidAPI key as X-RapidAPI-Key from a client that can set headers (Claude Code, Cursor, VS Code, Windsurf)",
-    "openai": "send a free RapidAPI key as X-RapidAPI-Key from a client that can set headers (Claude Code, Cursor, VS Code, Windsurf)",
-    "smithery": "add a free RapidAPI key as X-RapidAPI-Key in this server's connection settings on Smithery",
+    "anthropic": "send an API key as X-OTI-Key or X-RapidAPI-Key from a client that can set headers (Claude Code, Cursor, VS Code, Windsurf)",
+    "openai": "send an API key as X-OTI-Key or X-RapidAPI-Key from a client that can set headers (Claude Code, Cursor, VS Code, Windsurf)",
+    "smithery": "add an API key in this server's connection settings on Smithery (the X-RapidAPI-Key field takes both kinds of key)",
 }
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 # OTI Labs keys (prepaid packs, metered keys) are checked and charged by the API itself.
 OTI_KEY_PREFIX = "oti_"
-BUY_URL = "https://oti-labs.com/domain-intelligence-api#packs"
+KEYS_URL = "https://oti-labs.com/domain-intelligence-api#pricing"   # every way to get a key
+KEY_OPTIONS = ("a free RapidAPI key (1,000 requests a month, no card) or prepaid OTI Labs credits "
+               "(from $10 for 50,000 lookups, no subscription)")
 LISTING = ("https://rapidapi.com/osiris-technical-institute-osiris-technical-institute-default"
            "/api/domain-intelligence-api")
 PRICING = LISTING + "/pricing"
 DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$")
+Domain = Annotated[str, Field(description="Domain to look up, such as example.com. A URL or email address is "
+                                          "trimmed to its domain; a leading www. is dropped.")]
+Wait = Annotated[bool, Field(description="true: wait for every subdomain source (up to about 20 s) for the "
+                                         "fullest list. false (default): fast first result.")]
+
+
+def _limit(default: int, what: str):
+    return Annotated[int, Field(description=f"Most {what} to return, live first (1 to 2000, default {default}).")]
+
+
 def _read_only(title: str) -> ToolAnnotations:
     return ToolAnnotations(title=title, read_only_hint=True, idempotent_hint=True, open_world_hint=True)
 
@@ -98,9 +112,10 @@ mcp = MCPServer(
         "email authentication (SPF, DMARC, DKIM). Use domain_lookup for the full picture in one call, "
         "or a single tool when only one part is needed. Pass bare domains such as example.com. "
         f"Works without a key for {KEYLESS_MONTHLY:,} lookups a month per IP (hosted Claude, ChatGPT and Smithery "
-        "connectors share a larger pool per provider). After that, send a "
-        "RapidAPI key subscribed to the Domain Intelligence API as the X-RapidAPI-Key header; its "
-        f"free plan adds 1,000 requests a month: {PRICING}"
+        "connectors share a larger pool per provider). After that, send an API key: an OTI Labs key "
+        "(prepaid credits, starts with oti_) as X-OTI-Key, or a RapidAPI key subscribed to the Domain "
+        "Intelligence API as X-RapidAPI-Key (its free plan adds 1,000 requests a month). Either also "
+        f"works as Authorization: Bearer. Keys: {KEYS_URL}"
     ),
 )
 
@@ -172,7 +187,7 @@ async def _call_oti(key: str, path: str, params: dict | None) -> dict[str, Any]:
             detail = r.json().get("detail") or ""
         except ValueError:
             detail = ""
-        raise ToolError(detail or f"The OTI Labs key was rejected (HTTP {r.status_code}): {BUY_URL}")
+        raise ToolError(detail or f"The OTI Labs key was rejected (HTTP {r.status_code}): {KEYS_URL}")
     if r.status_code == 429:
         raise ToolError("Too many requests per minute for this key. Wait a moment and try again.")
     data = _parse(r)
@@ -246,7 +261,7 @@ async def _keyless(ctx: Context, path: str, params: dict | None) -> dict[str, An
                 raise ToolError(f"Keyless lookups through {label} share a limit of {per_minute} a "
                                 "minute. Wait a moment and try again.")
             raise ToolError(f"Keyless use is limited to {per_minute} lookups a minute. Wait a "
-                            f"moment, or add a RapidAPI key as X-RapidAPI-Key: {PRICING}")
+                            f"moment, or send an API key as X-OTI-Key or X-RapidAPI-Key: {KEYS_URL}")
         pipe = r.pipeline()
         pipe.incr(month_key); pipe.expire(month_key, 40 * 86400)
         used = (await pipe.execute())[0]
@@ -254,12 +269,12 @@ async def _keyless(ctx: Context, path: str, params: dict | None) -> dict[str, An
             if provider:
                 raise ToolError(
                     f"The keyless pool shared by everyone using this server through {label} ({monthly:,} "
-                    f"lookups a month) is used up. To keep going, {OWN_KEY_HINT[provider]} (1,000 requests "
-                    f"a month, no card): {PRICING}")
+                    f"lookups a month) is used up. To keep going, {OWN_KEY_HINT[provider]}: "
+                    f"{KEY_OPTIONS}. {KEYS_URL}")
             raise ToolError(
-                f"The {monthly:,} free keyless lookups for this month are used up. Get a free "
-                "RapidAPI key (another 1,000 requests a month, no card) and send it as X-RapidAPI-Key: "
-                f"{PRICING}")
+                f"The {monthly:,} free keyless lookups for this month are used up. To keep going, send "
+                f"an API key: {KEY_OPTIONS}. Send an OTI Labs key as X-OTI-Key and a RapidAPI key as "
+                f"X-RapidAPI-Key. Keys: {KEYS_URL}")
         pipe = r.pipeline()
         pipe.incr(day_key); pipe.expire(day_key, 120 * 86400)
         if (await pipe.execute())[0] > KEYLESS_DAILY_CEILING:
@@ -268,8 +283,7 @@ async def _keyless(ctx: Context, path: str, params: dict | None) -> dict[str, An
             await pipe.execute()
             raise ToolError(
                 "Keyless capacity on this server is used up for today; it resets at 00:00 UTC. To keep "
-                "going now, add a free RapidAPI key as X-RapidAPI-Key (1,000 requests a month, no card): "
-                f"{PRICING}")
+                f"going now, send an API key as X-OTI-Key or X-RapidAPI-Key: {KEY_OPTIONS}. {KEYS_URL}")
         counted = True
         stats = r.pipeline()   # anonymous adoption stats: distinct (hashed) callers and calls by source, per month
         stats.sadd(f"{KEY_PREFIX}:ips:{now:%Y-%m}", hashlib.sha256(bucket.encode()).hexdigest()[:16])
@@ -297,11 +311,11 @@ async def _keyless(ctx: Context, path: str, params: dict | None) -> dict[str, An
         left = max(0, monthly - used)
         if provider:
             data["_keyless"] = (f"{left:,} of {monthly:,} lookups left this month in the keyless pool shared by "
-                                f"all {label} users. For 1,000 a month of your own, {OWN_KEY_HINT[provider]}: "
-                                f"{PRICING}")
+                                f"all {label} users. For lookups of your own, {OWN_KEY_HINT[provider]}: "
+                                f"{KEYS_URL}")
         else:
             data["_keyless"] = (f"{left:,} of {monthly:,} free keyless lookups left this month. "
-                                f"A free RapidAPI key adds 1,000 more: {PRICING}")
+                                f"For more, send an API key (free RapidAPI key or prepaid credits): {KEYS_URL}")
     return data
 
 
@@ -342,11 +356,13 @@ async def _call(ctx: Context, path: str, params: dict | None = None) -> dict[str
     if r.status_code in (401, 403):
         raise ToolError(
             f"RapidAPI rejected the key (HTTP {r.status_code}). Make sure the key is subscribed to the "
-            f"Domain Intelligence API; the free plan is 1,000 requests a month: {PRICING}")
+            f"Domain Intelligence API (free plan: 1,000 requests a month): {PRICING}. OTI Labs keys "
+            f"start with oti_: {KEYS_URL}")
     if r.status_code == 429:
         raise ToolError(
-            "Quota or rate limit reached (HTTP 429). The free plan allows 1,000 requests a month; "
-            f"PRO is $9.99/mo for 50,000 requests: {PRICING}")
+            "Quota or rate limit reached (HTTP 429). The free RapidAPI plan allows 1,000 requests a "
+            "month. For more: RapidAPI PRO at $9.99/mo for 50,000, or prepaid OTI Labs credits from "
+            f"$10 for 50,000 with no subscription: {KEYS_URL}")
     return _parse(r)
 
 
@@ -376,7 +392,8 @@ def _clamp(limit: int) -> int:
 
 
 @mcp.tool(title="Full domain lookup", annotations=_read_only("Full domain lookup"), structured_output=True)
-async def domain_lookup(domain: str, ctx: Context, wait: bool = False, subdomain_limit: int = 50) -> dict[str, Any]:
+async def domain_lookup(domain: Domain, ctx: Context, wait: Wait = False,
+                        subdomain_limit: _limit(50, "subdomain hosts and names") = 50) -> dict[str, Any]:
     """Full report on a domain in one call: WHOIS/RDAP registration, DNS records, live SSL
     certificate, subdomains (live hosts with IPs first) and email authentication (SPF, DMARC, DKIM).
     Use it to triage a suspicious domain or profile a company's domain. If one section fails it comes
@@ -390,7 +407,7 @@ async def domain_lookup(domain: str, ctx: Context, wait: bool = False, subdomain
 
 
 @mcp.tool(title="WHOIS / RDAP lookup", annotations=_read_only("WHOIS / RDAP lookup"), structured_output=True)
-async def whois_lookup(domain: str, ctx: Context) -> dict[str, Any]:
+async def whois_lookup(domain: Domain, ctx: Context) -> dict[str, Any]:
     """Registration data for a domain: registrar, created, updated and expiry dates, nameservers and
     status. RDAP first (rdap.org, IANA bootstrap, 22 fallback servers), then port-43 WHOIS for 60+
     TLDs. `_source` says which one answered. Use it for domain age, expiry or registrar checks."""
@@ -399,14 +416,14 @@ async def whois_lookup(domain: str, ctx: Context) -> dict[str, Any]:
 
 
 @mcp.tool(title="DNS records", annotations=_read_only("DNS records"), structured_output=True)
-async def dns_records(domain: str, ctx: Context) -> dict[str, Any]:
+async def dns_records(domain: Domain, ctx: Context) -> dict[str, Any]:
     """DNS records for a domain: A, AAAA, MX, TXT, NS, CAA and SOA, resolved in parallel."""
     d = _clean_domain(domain)
     return await _fetch(ctx, f"/domain/{d}/dns")
 
 
 @mcp.tool(title="SSL certificate", annotations=_read_only("SSL certificate"), structured_output=True)
-async def ssl_certificate(domain: str, ctx: Context) -> dict[str, Any]:
+async def ssl_certificate(domain: Domain, ctx: Context) -> dict[str, Any]:
     """The certificate a domain serves on port 443, from a live TLS handshake: issuer, subject,
     valid_from, valid_to, days_until_expiry, SANs, signature algorithm and serial number."""
     d = _clean_domain(domain)
@@ -414,7 +431,8 @@ async def ssl_certificate(domain: str, ctx: Context) -> dict[str, Any]:
 
 
 @mcp.tool(title="Subdomains", annotations=_read_only("Subdomains"), structured_output=True)
-async def subdomains(domain: str, ctx: Context, wait: bool = False, limit: int = 100) -> dict[str, Any]:
+async def subdomains(domain: Domain, ctx: Context, wait: Wait = False,
+                     limit: _limit(100, "live hosts and names") = 100) -> dict[str, Any]:
     """Subdomains of a domain from certificate transparency logs, passive DNS and DNS brute force.
     `live` lists hosts that resolve now, each with its IP; `subdomains` lists every name found, live
     first; `pools` summarises large shared-infrastructure zones. The first lookup of a domain is a fast
@@ -425,7 +443,7 @@ async def subdomains(domain: str, ctx: Context, wait: bool = False, limit: int =
 
 
 @mcp.tool(title="Email security (SPF, DMARC, DKIM)", annotations=_read_only("Email security (SPF, DMARC, DKIM)"), structured_output=True)
-async def email_security(domain: str, ctx: Context) -> dict[str, Any]:
+async def email_security(domain: Domain, ctx: Context) -> dict[str, Any]:
     """Email authentication for a domain: SPF and DMARC records, and DKIM keys found by probing about
     29 common selectors (Google, Microsoft 365, Mailchimp, SendGrid and others). Custom selectors
     may not be found."""
