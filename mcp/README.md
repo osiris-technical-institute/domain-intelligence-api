@@ -3,13 +3,13 @@
 An [MCP](https://modelcontextprotocol.io) server that gives AI agents and assistants WHOIS/RDAP, DNS, SSL, subdomain and email-security lookups for any domain.
 
 - **Hosted endpoint:** `https://oti-labs.com/mcp` (Streamable HTTP)
-- **Registry name:** `com.oti-labs/domain-intelligence` (also on [Smithery](https://smithery.ai/servers/oti-labs/domain-intelligence))
-- **No key to start:** 1,000 lookups a month per IP (per /64 for IPv6), up to 10 a minute. Hosted connectors that call from their provider's shared addresses (Claude, ChatGPT, the Smithery gateway) share one pool per provider: 10,000 a month, up to 120 a minute. Keyless use on the hosted server stops at 2,000 calls a day in total and resets at 00:00 UTC.
+- **Registry name:** `com.oti-labs/domain-intelligence`
+- **No key to start:** 1,000 lookups a month per IP (per /64 for IPv6), up to 10 a minute. Hosted connectors that call from their provider's shared addresses (Claude, ChatGPT) share one pool per provider: 10,000 a month, up to 120 a minute. Keyless use on the hosted server stops at 2,000 calls a day in total and resets at 00:00 UTC.
 - **After that:** add an API key ([all options](https://oti-labs.com/domain-intelligence-api#pricing)):
   - an **OTI Labs key** (`oti_...`) in the `X-OTI-Key` header: [free by email](https://oti-labs.com/free-api-key) with 1,000 lookups a month, and prepaid credits (from $10 for 50,000, no subscription) can be added to it. Each successful lookup uses a free lookup first, then a credit; results carry a `_credits` note with what's left. The same key works on the REST API.
   - a **RapidAPI key** in the `X-RapidAPI-Key` header. Calls count on your RapidAPI plan; the free plan adds another 1,000 a month.
 
-  Either kind also works as `Authorization: Bearer <key>`, and an `oti_` key sent as `X-RapidAPI-Key` is recognised too (handy where a client only offers that field, such as Smithery).
+  Either kind also works as `Authorization: Bearer <key>`, and an `oti_` key sent as `X-RapidAPI-Key` is recognised too (handy where a client only offers that field).
 
 ## Tools
 
