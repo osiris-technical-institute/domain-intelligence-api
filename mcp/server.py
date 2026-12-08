@@ -79,7 +79,7 @@ OWN_KEY_HINT = {
     "openai": "send an API key as X-OTI-Key or X-RapidAPI-Key from a client that can set headers (Claude Code, Cursor, VS Code, Windsurf)",
     "smithery": "add an API key in this server's connection settings on Smithery (the X-RapidAPI-Key field takes both kinds of key)",
 }
-VERSION = "1.3.3"
+VERSION = "1.3.4"
 # OTI Labs keys (prepaid packs, metered keys) are checked and charged by the API itself.
 OTI_KEY_PREFIX = "oti_"
 KEYS_URL = "https://oti-labs.com/domain-intelligence-api#pricing"   # every way to get a key
@@ -198,7 +198,10 @@ async def _track(ctx: Context, path: str, kind: str, ok: bool) -> None:
         ip = (h.get("x-forwarded-for") or "").split(",")[0].strip()
         bucket, provider = _bucket(ip, h)
         src = (provider or "keyless") if kind == "keyless" else kind
-        ua = re.sub(r"[\r\n|]", " ", h.get("user-agent") or "-")[:100]
+        ua = h.get("user-agent") or ""
+        if not ua and h.get("cf-worker"):   # Cloudflare's name for the calling Worker's owner (can't be faked)
+            ua = "cf-worker " + h.get("cf-worker", "")[:60]
+        ua = re.sub(r"[\r\n|]", " ", ua or "-")[:100]
         tool = "domain_lookup" if path.startswith("/lookup/") else _TOOL_BY_SEGMENT.get(path.rstrip("/").rsplit("/", 1)[-1], "other")
         day = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
         caller = hashlib.sha256(f"{bucket}|{ua}".encode()).hexdigest()[:16]
