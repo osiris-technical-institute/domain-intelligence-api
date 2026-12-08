@@ -27,12 +27,14 @@ The plugin connects Claude to one hosted MCP server, `https://oti-labs.com/mcp`.
 
 ## Limits and keys
 
-No sign-up or key is needed. Without a key, Claude Code gets 1,000 lookups a month per IP address; in Claude on the web, desktop and Cowork, lookups come from a shared allowance for Claude users. For more, enter an API key when the plugin asks for one: an OTI Labs key (`oti_...`, prepaid credits from $10 for 50,000 lookups, no subscription) or a RapidAPI key subscribed to the [Domain Intelligence API](https://rapidapi.com/osiris-technical-institute-osiris-technical-institute-default/api/domain-intelligence-api) (free plan: 1,000 requests a month). All options: https://oti-labs.com/domain-intelligence-api#pricing
+No sign-up or key is needed. Without a key, Claude Code gets 1,000 lookups a month per IP address; in Claude on the web, desktop and Cowork, lookups come from a shared allowance for Claude users. For more, enter an OTI Labs key (`oti_...`) when the plugin asks for one: prepaid credits from $10 for 50,000 lookups, no subscription, from https://oti-labs.com/domain-intelligence-api#pricing. Check a key's balance at https://oti-labs.com/my-key.
+
+Have a RapidAPI key for the [Domain Intelligence API](https://rapidapi.com/osiris-technical-institute-osiris-technical-institute-default/api/domain-intelligence-api) instead? The plugin only takes OTI Labs keys. Add the MCP server yourself with your key as an `X-RapidAPI-Key` header: setup at [oti-labs.com/mcp-server](https://oti-labs.com/mcp-server).
 
 ## What the plugin sends, and where
 
-- Each tool call sends the domain you asked about (and your API key, if you set one) to `https://oti-labs.com/mcp`, run by OTI Labs. Nothing runs on your computer, and the plugin has no hooks or scripts.
-- To answer, the server queries public sources about that domain: RDAP and WHOIS servers, public DNS resolvers, certificate transparency logs, passive DNS services, and the domain's own web server (a TLS handshake on port 443 to read its certificate). With a key, the request goes through RapidAPI.
+- Each tool call sends the domain you asked about (and your OTI Labs key, if you set one) to `https://oti-labs.com/mcp`, run by OTI Labs. The key only goes to OTI Labs. Nothing runs on your computer, and the plugin has no hooks or scripts.
+- To answer, the server queries public sources about that domain: RDAP and WHOIS servers, public DNS resolvers, certificate transparency logs, passive DNS services, and the domain's own web server (a TLS handshake on port 443 to read its certificate).
 - The server never receives your conversation, files or chat history. See the [privacy policy](https://oti-labs.com/privacy).
 
 ## Source and support

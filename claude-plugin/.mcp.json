@@ -4,7 +4,7 @@
       "type": "http",
       "url": "https://oti-labs.com/mcp",
       "headers": {
-        "X-RapidAPI-Key": "${user_config.rapidapi_key}"
+        "X-OTI-Key": "${user_config.oti_key}"
       }
     }
   }
