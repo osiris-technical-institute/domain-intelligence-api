@@ -3,7 +3,7 @@
   "name": "com.oti-labs/domain-intelligence",
   "title": "Domain Intelligence",
   "description": "WHOIS/RDAP, DNS, SSL, live subdomains with IPs, and SPF/DMARC/DKIM for any domain.",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "websiteUrl": "https://oti-labs.com/mcp-server",
   "repository": {
     "url": "https://github.com/osiris-technical-institute/domain-intelligence-api",
@@ -26,7 +26,7 @@
       "headers": [
         {
           "name": "X-OTI-Key",
-          "description": "Optional. An OTI Labs key (oti_..., prepaid credits from $10 for 50,000 lookups): one credit per successful lookup. Without any key: 1,000 free lookups a month per IP. Keys: https://oti-labs.com/domain-intelligence-api#pricing",
+          "description": "Optional. An OTI Labs key (oti_...): free with 1,000 lookups a month at https://oti-labs.com/free-api-key, plus any prepaid credits. Without any key: 1,000 free lookups a month per IP. All options: https://oti-labs.com/domain-intelligence-api#pricing",
           "isRequired": false,
           "isSecret": true
         },

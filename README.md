@@ -11,7 +11,8 @@ A FastAPI service that runs the five lookups in parallel and returns one JSON ob
 
 - **Website and live demo:** <https://oti-labs.com/domain-intelligence-api>
 - **Free web report for any domain:** `https://oti-labs.com/report/{domain}`, e.g. <https://oti-labs.com/report/stripe.com>
-- **API keys and pricing:** <https://oti-labs.com/domain-intelligence-api#pricing> (free RapidAPI key, prepaid credits, monthly RapidAPI plans, bulk lists on Apify)
+- **API keys and pricing:** <https://oti-labs.com/domain-intelligence-api#pricing> (free OTI Labs key, free RapidAPI key, prepaid credits, monthly RapidAPI plans, bulk lists on Apify)
+- **Free API key by email:** <https://oti-labs.com/free-api-key> (1,000 requests a month, no card, no marketplace account)
 - **OpenAPI spec:** [`rapidapi/openapi.json`](rapidapi/openapi.json)
 
 ---
@@ -28,8 +29,10 @@ curl -s https://oti-labs.com/demo/example.com | jq
 
 There are two kinds of key. Both work on every endpoint and return the same JSON.
 
+- **OTI Labs key** (`oti_...`): free with 1,000 requests a month at <https://oti-labs.com/free-api-key> (just an email), and prepaid credits can be added to it. Call `https://oti-labs.com` on the same paths and send the key as `X-OTI-Key` (or `Authorization: Bearer oti_...`).
 - **RapidAPI key:** free plan with 1,000 requests a month, or a monthly plan. Call `domain-intelligence-api.p.rapidapi.com`.
-- **OTI Labs key** (`oti_...`, prepaid credits): call `https://oti-labs.com` on the same paths and send the key as `X-OTI-Key` (or `Authorization: Bearer oti_...`).
+
+With an OTI Labs key, each successful call uses one of the month's free requests first (they renew on the 1st, UTC), then one prepaid credit. Failed calls are free. Responses carry `X-Credits-Remaining`, plus `X-Free-Remaining` and `X-Free-Renews` on keys with a free allowance. Check a key at <https://oti-labs.com/my-key>.
 
 ### With a RapidAPI key
 
@@ -85,7 +88,7 @@ Each successful (2xx) response uses one credit and carries an `X-Credits-Remaini
 
 ## MCP server
 
-AI agents and assistants can use the API as tools through the hosted MCP server at `https://oti-labs.com/mcp` (Streamable HTTP, registry name `com.oti-labs/domain-intelligence`). No key is needed for the first 1,000 lookups a month per IP. After that, send an API key: an OTI Labs key as `X-OTI-Key`, or a RapidAPI key as `X-RapidAPI-Key` (its free plan adds 1,000 a month). Either also works as `Authorization: Bearer`.
+AI agents and assistants can use the API as tools through the hosted MCP server at `https://oti-labs.com/mcp` (Streamable HTTP, registry name `com.oti-labs/domain-intelligence`). No key is needed for the first 1,000 lookups a month per IP. After that, send an API key: an OTI Labs key as `X-OTI-Key` ([free by email](https://oti-labs.com/free-api-key), 1,000 lookups a month), or a RapidAPI key as `X-RapidAPI-Key` (its free plan also adds 1,000 a month). Either also works as `Authorization: Bearer`.
 
 ```bash
 claude mcp add --transport http domain-intelligence https://oti-labs.com/mcp
@@ -157,9 +160,9 @@ Successful results are cached in Redis per section. Failed lookups are not cache
 
 Every option includes every endpoint. All options: <https://oti-labs.com/domain-intelligence-api#pricing>
 
-**Free:** a RapidAPI key on the BASIC plan (1,000 requests a month), 1,000 keyless MCP lookups a month, and unlimited web reports at `https://oti-labs.com/report/{domain}`.
+**Free:** an [OTI Labs key by email](https://oti-labs.com/free-api-key) (1,000 requests a month), or a RapidAPI key on the BASIC plan (1,000 requests a month), 1,000 keyless MCP lookups a month, and unlimited web reports at `https://oti-labs.com/report/{domain}`.
 
-**Prepaid credits (OTI Labs key):** no subscription, credits don't expire, one key for the REST API and the MCP server. Sold through Polar, which handles payment and sales tax.
+**Prepaid credits (OTI Labs key):** no subscription, credits don't expire, one key for the REST API and the MCP server. Buy with the same email as a free key and the credits are added to it. Sold through Polar, which handles payment and sales tax.
 
 | Pack | Price | Per 1,000 requests |
 |------|-------|--------------------|
