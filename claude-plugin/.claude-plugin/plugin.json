@@ -1,7 +1,7 @@
 {
   "name": "oti-domain-intelligence",
   "displayName": "OTI Labs Domain Intelligence",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Look up any domain: WHOIS/RDAP registration, DNS, the live SSL certificate, live subdomains with IPs, and SPF/DKIM/DMARC. Includes skills for phishing triage, email-security audits and domain due diligence.",
   "author": {
     "name": "OTI Labs",
@@ -22,15 +22,15 @@
     "phishing",
     "security"
   ],
-  "icon": "./icon.png",
+  "icon": "./.claude-plugin/icon.png",
   "documentationUrl": "https://oti-labs.com/mcp-server",
   "supportUrl": "https://github.com/osiris-technical-institute/domain-intelligence-api/issues",
   "privacyPolicyUrl": "https://oti-labs.com/privacy",
   "userConfig": {
-    "rapidapi_key": {
+    "oti_key": {
       "type": "string",
-      "title": "API key (optional)",
-      "description": "Leave empty to use the free allowance (1,000 lookups a month, no key). For more, paste an OTI Labs key (oti_..., prepaid credits) or a RapidAPI key subscribed to the Domain Intelligence API. Keys: https://oti-labs.com/domain-intelligence-api#pricing",
+      "title": "OTI Labs key (optional)",
+      "description": "Leave empty to use the free allowance (1,000 lookups a month, no key). For more, paste an OTI Labs key (starts with oti_; prepaid credits from $10 for 50,000 lookups): https://oti-labs.com/domain-intelligence-api#pricing",
       "sensitive": true,
       "default": ""
     }
