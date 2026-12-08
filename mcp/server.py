@@ -48,6 +48,7 @@ INTERNAL_BASE = os.environ.get("DI_INTERNAL_BASE", "http://127.0.0.1:8001")
 INTERNAL_SECRET = os.environ.get("RAPIDAPI_PROXY_SECRET", "")
 REDIS_URL = os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0")
 KEY_PREFIX = os.environ.get("MCP_KEYLESS_PREFIX", "mcp:keyless")   # tests use their own prefix
+USAGE_PREFIX = os.environ.get("MCP_USAGE_PREFIX", "mcp:usage")       # daily tool-call stats, all sources
 KEYLESS_MONTHLY = int(os.environ.get("MCP_KEYLESS_MONTHLY", "1000"))
 KEYLESS_PER_MINUTE = int(os.environ.get("MCP_KEYLESS_PER_MINUTE", "10"))
 # Hosted clients call from their provider's shared egress addresses, so each provider gets one
@@ -78,7 +79,7 @@ OWN_KEY_HINT = {
     "openai": "send an API key as X-OTI-Key or X-RapidAPI-Key from a client that can set headers (Claude Code, Cursor, VS Code, Windsurf)",
     "smithery": "add an API key in this server's connection settings on Smithery (the X-RapidAPI-Key field takes both kinds of key)",
 }
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 # OTI Labs keys (prepaid packs, metered keys) are checked and charged by the API itself.
 OTI_KEY_PREFIX = "oti_"
 KEYS_URL = "https://oti-labs.com/domain-intelligence-api#pricing"   # every way to get a key
@@ -169,11 +170,50 @@ async def _fetch(ctx: Context, path: str, params: dict | None = None) -> dict[st
     """An OTI Labs key (oti_...): the API directly, paid from the key's credits. Any other key (or
     test mode): the API through RapidAPI. No key: keyless quota."""
     key = _api_key(ctx)
-    if key.startswith(OTI_KEY_PREFIX):
-        return await _call_oti(key, path, params)
-    if key or TEST_PROXY_SECRET:
-        return await _call(ctx, path, params)
-    return await _keyless(ctx, path, params)
+    kind = "oti" if key.startswith(OTI_KEY_PREFIX) else ("rapidapi" if key or TEST_PROXY_SECRET else "keyless")
+    ok = False
+    try:
+        if kind == "oti":
+            data = await _call_oti(key, path, params)
+        elif kind == "rapidapi":
+            data = await _call(ctx, path, params)
+        else:
+            data = await _keyless(ctx, path, params)
+        ok = True
+        return data
+    finally:
+        await _track(ctx, path, kind, ok)
+
+
+_TOOL_BY_SEGMENT = {"whois": "whois_lookup", "dns": "dns_records", "ssl": "ssl_certificate",
+                    "subdomains": "subdomains", "email-security": "email_security"}
+
+
+async def _track(ctx: Context, path: str, kind: str, ok: bool) -> None:
+    """Daily tool-call stats for every source (keyless, OTI key, RapidAPI key): calls, outcome, tool,
+    and per caller a one-way hash of (quota bucket, user agent) with the user agent, so reports can
+    tell assistant apps from directory probers. No keys, domains or addresses are stored."""
+    try:
+        h = ctx.headers or {}
+        ip = (h.get("x-forwarded-for") or "").split(",")[0].strip()
+        bucket, provider = _bucket(ip, h)
+        src = (provider or "keyless") if kind == "keyless" else kind
+        ua = re.sub(r"[\r\n|]", " ", h.get("user-agent") or "-")[:100]
+        tool = "domain_lookup" if path.startswith("/lookup/") else _TOOL_BY_SEGMENT.get(path.rstrip("/").rsplit("/", 1)[-1], "other")
+        day = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+        caller = hashlib.sha256(f"{bucket}|{ua}".encode()).hexdigest()[:16]
+        k, kc = f"{USAGE_PREFIX}:{day}", f"{USAGE_PREFIX}:callers:{day}"
+        p = _rds().pipeline()
+        p.hincrby(k, "calls", 1)
+        p.hincrby(k, "ok" if ok else "refused_or_failed", 1)
+        p.hincrby(k, f"src:{src}", 1)
+        p.hincrby(k, f"tool:{tool}", 1)
+        p.hincrby(kc, f"{caller}|{src}|{ua}", 1)
+        p.expire(k, 120 * 86400)
+        p.expire(kc, 120 * 86400)
+        await p.execute()
+    except Exception:
+        pass
 
 
 async def _call_oti(key: str, path: str, params: dict | None) -> dict[str, Any]:
