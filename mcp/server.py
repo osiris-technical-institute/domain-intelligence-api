@@ -5,16 +5,17 @@ RapidAPI with the caller's own RapidAPI key, so every call is an ordinary RapidA
 counted, quota-limited and billed on the caller's plan. Send the key as the
 `X-RapidAPI-Key` header (or `Authorization: Bearer <key>`).
 
-An OTI Labs key (`oti_...`, prepaid credits) can be sent the same way; those calls go straight to
-the API, which checks the key and takes one credit per successful lookup.
+An OTI Labs key (`oti_...`: a free key with 1,000 lookups a month, prepaid credits, or both) can be
+sent the same way; those calls go straight to the API, which checks the key and charges each
+successful lookup to this month's free allowance first, then to prepaid credits.
 
 Without a key, calls run keyless: 1,000 lookups per IP per calendar month (UTC) at up to 10 a
 minute, the same as RapidAPI's free plan. IPv6 clients are counted per /64. Hosted clients that
 call from their provider's shared addresses (Claude and ChatGPT connectors, the Smithery gateway)
 share one pool per provider: 10,000 a month at up to 120 a minute. All keyless use together stops
 at 2,000 calls a day. Keyless calls go straight to the local API (not through RapidAPI) and are counted in
-Redis. When they run out, an API key keeps it going: a free RapidAPI key (1,000 more a month)
-or prepaid OTI Labs credits.
+Redis. When they run out, an API key keeps it going: a free OTI Labs key by email (1,000 more a
+month), a free RapidAPI key, or prepaid OTI Labs credits.
 
 Run:  uvicorn server:app --host 127.0.0.1 --port 8002 --proxy-headers
 Test against a local API instead of RapidAPI: set DI_API_BASE and DI_PROXY_SECRET.
@@ -77,12 +78,13 @@ OWN_KEY_HINT = {
     "openai": "send an API key as X-OTI-Key or X-RapidAPI-Key from a client that can set headers (Claude Code, Cursor, VS Code, Windsurf)",
     "smithery": "add an API key in this server's connection settings on Smithery (the X-RapidAPI-Key field takes both kinds of key)",
 }
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 # OTI Labs keys (prepaid packs, metered keys) are checked and charged by the API itself.
 OTI_KEY_PREFIX = "oti_"
 KEYS_URL = "https://oti-labs.com/domain-intelligence-api#pricing"   # every way to get a key
-KEY_OPTIONS = ("a free RapidAPI key (1,000 requests a month, no card) or prepaid OTI Labs credits "
-               "(from $10 for 50,000 lookups, no subscription)")
+FREE_KEY_URL = "https://oti-labs.com/free-api-key"   # free OTI Labs key by email
+KEY_OPTIONS = (f"a free OTI Labs key (1,000 lookups a month, just an email, no card: {FREE_KEY_URL}), "
+               "a free RapidAPI key, or prepaid OTI Labs credits (from $10 for 50,000 lookups, no subscription)")
 LISTING = ("https://rapidapi.com/osiris-technical-institute-osiris-technical-institute-default"
            "/api/domain-intelligence-api")
 PRICING = LISTING + "/pricing"
@@ -113,9 +115,9 @@ mcp = MCPServer(
         "or a single tool when only one part is needed. Pass bare domains such as example.com. "
         f"Works without a key for {KEYLESS_MONTHLY:,} lookups a month per IP (hosted Claude, ChatGPT and Smithery "
         "connectors share a larger pool per provider). After that, send an API key: an OTI Labs key "
-        "(prepaid credits, starts with oti_) as X-OTI-Key, or a RapidAPI key subscribed to the Domain "
-        "Intelligence API as X-RapidAPI-Key (its free plan adds 1,000 requests a month). Either also "
-        f"works as Authorization: Bearer. Keys: {KEYS_URL}"
+        "(starts with oti_) as X-OTI-Key, or a RapidAPI key subscribed to the Domain Intelligence API as "
+        "X-RapidAPI-Key. Either also works as Authorization: Bearer. A free OTI Labs key (1,000 lookups a "
+        f"month, just an email) is at {FREE_KEY_URL}; prepaid credits and other options: {KEYS_URL}"
     ),
 )
 
@@ -192,7 +194,15 @@ async def _call_oti(key: str, path: str, params: dict | None) -> dict[str, Any]:
         raise ToolError("Too many requests per minute for this key. Wait a moment and try again.")
     data = _parse(r)
     left = r.headers.get("x-credits-remaining")
-    if left and left.isdigit():
+    free = r.headers.get("x-free-remaining")
+    if free and free.isdigit() and left and left.isdigit():
+        paid = max(0, int(left) - int(free))
+        renews = r.headers.get("x-free-renews") or ""
+        note = f"{int(free):,} free lookups left this month on this OTI Labs key"
+        note += f" (renews {renews})" if renews else ""
+        note += f", plus {paid:,} prepaid credits." if paid else "."
+        data["_credits"] = note
+    elif left and left.isdigit():
         data["_credits"] = f"{int(left):,} credits left on this OTI Labs key."
     return data
 
@@ -314,8 +324,9 @@ async def _keyless(ctx: Context, path: str, params: dict | None) -> dict[str, An
                                 f"all {label} users. For lookups of your own, {OWN_KEY_HINT[provider]}: "
                                 f"{KEYS_URL}")
         else:
-            data["_keyless"] = (f"{left:,} of {monthly:,} free keyless lookups left this month. "
-                                f"For more, send an API key (free RapidAPI key or prepaid credits): {KEYS_URL}")
+            data["_keyless"] = (f"{left:,} of {monthly:,} free keyless lookups left this month. For 1,000 "
+                                f"more a month, get a free OTI Labs key by email and send it as X-OTI-Key: "
+                                f"{FREE_KEY_URL}")
     return data
 
 
@@ -356,12 +367,13 @@ async def _call(ctx: Context, path: str, params: dict | None = None) -> dict[str
     if r.status_code in (401, 403):
         raise ToolError(
             f"RapidAPI rejected the key (HTTP {r.status_code}). Make sure the key is subscribed to the "
-            f"Domain Intelligence API (free plan: 1,000 requests a month): {PRICING}. OTI Labs keys "
-            f"start with oti_: {KEYS_URL}")
+            f"Domain Intelligence API (free plan: 1,000 requests a month): {PRICING}. Or use an OTI "
+            f"Labs key (starts with oti_); a free one with 1,000 lookups a month is at {FREE_KEY_URL}")
     if r.status_code == 429:
         raise ToolError(
             "Quota or rate limit reached (HTTP 429). The free RapidAPI plan allows 1,000 requests a "
-            "month. For more: RapidAPI PRO at $9.99/mo for 50,000, or prepaid OTI Labs credits from "
+            "month. For more: a free OTI Labs key adds another 1,000 a month (just an email: "
+            f"{FREE_KEY_URL}); RapidAPI PRO is $9.99/mo for 50,000; prepaid OTI Labs credits start at "
             f"$10 for 50,000 with no subscription: {KEYS_URL}")
     return _parse(r)
 
