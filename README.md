@@ -94,7 +94,7 @@ AI agents and assistants can use the API as tools through the hosted MCP server 
 claude mcp add --transport http domain-intelligence https://oti-labs.com/mcp
 ```
 
-Tools: `domain_lookup`, `whois_lookup`, `dns_records`, `ssl_certificate`, `subdomains`, `email_security`. Setup for Cursor, VS Code, Windsurf and Claude Desktop is in [`mcp/README.md`](mcp/README.md).
+Tools: `domain_lookup`, `whois_lookup`, `dns_records`, `ssl_certificate`, `subdomains`, `email_security`, and `check_usage` (lookups left and when they reset; doesn't use a lookup). Setup for Cursor, VS Code, Windsurf and Claude Desktop is in [`mcp/README.md`](mcp/README.md).
 
 ---
 
@@ -111,7 +111,7 @@ Tools: `domain_lookup`, `whois_lookup`, `dns_records`, `ssl_certificate`, `subdo
 
 Pass the bare hostname as the path parameter (no scheme, no path). Punycode (`xn--`) domains work. An invalid domain returns `400 {"detail": "invalid domain"}`.
 
-`/lookup` returns `domain`, `elapsed_ms`, `cached` (which sections came from cache) and the five sections `dns`, `ssl`, `whois`, `subdomains`, `email_security`. If one section fails, it comes back as an object with an `error` field and the rest of the response is unaffected. Full response schemas and real examples are in the [OpenAPI spec](rapidapi/openapi.json).
+`/lookup` returns `domain`, `registered`, `elapsed_ms`, `cached` (which sections came from cache) and the five sections `dns`, `ssl`, `whois`, `subdomains`, `email_security`. If one section fails, it comes back as an object with an `error` field and the rest of the response is unaffected. `registered` is `false` only when the registry has no record of the domain and it has no DNS records (a `note` then says so and the subdomain search is skipped), `true` when WHOIS or DNS shows it exists, and `null` when that can't be told (a rate-limited registry, or a hostname below a registered domain). Full response schemas and real examples are in the [OpenAPI spec](rapidapi/openapi.json).
 
 ---
 

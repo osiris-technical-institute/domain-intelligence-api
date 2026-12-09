@@ -14,6 +14,7 @@ from app.ssl_lookup import get_ssl_info
 from app.whois_lookup import get_whois
 from app.subdomains import get_subdomains, sources_enriching
 from app.email_security import get_email_security
+from app import registration as _reg
 from app.cache import cached_call, get_cached, set_cached, get_client as get_redis
 from app.metrics import (
     REQUEST_COUNT, REQUEST_LATENCY, CACHE_HITS, CACHE_MISSES, INFLIGHT, render as render_metrics,
@@ -125,6 +126,25 @@ async def _cached(namespace: str, domain: str, fn):
     return value, hit
 
 
+async def _reg_fields(d: str, dns_val=None, whois_val=None) -> dict:
+    """{"registered": False, "note": ...} when d is not registered, else {}. Uses the cached DNS
+    and WHOIS results and only looks WHOIS up when the name has no DNS at all."""
+    if _reg.registrable(d) != d:
+        return {}
+    try:
+        if dns_val is None:
+            dns_val, _ = await _cached("dns", d, lambda: with_timeout("dns", lambda: get_dns_records(d)))
+        if not _reg.dns_empty(dns_val):
+            return {}
+        if whois_val is None:
+            whois_val, _ = await _cached("whois", d, lambda: with_timeout("whois", lambda: get_whois(d)))
+    except Exception:
+        return {}
+    if _reg.status(d, dns_val, whois_val) is False:
+        return {"registered": False, "note": _reg.note(d)}
+    return {}
+
+
 @app.get("/health")
 async def health():
     redis_ok = False
@@ -156,11 +176,30 @@ async def lookup(domain: str, wait: int = 0):
     async def email_fn():
         return await with_timeout("email", lambda: get_email_security(d))
 
+    dns_task = asyncio.ensure_future(_cached("dns", d, dns_fn))
+    whois_task = asyncio.ensure_future(_cached("whois", d, whois_fn))
+
+    async def subs_fn():
+        # A name with no DNS may not be registered at all: check before the (slow, quota-
+        # limited) subdomain search. Registered domains don't wait for WHOIS here.
+        try:
+            dns_v = (await dns_task)[0]
+        except Exception:
+            dns_v = None
+        if _reg.registrable(d) == d and _reg.dns_empty(dns_v):
+            try:
+                whois_v = (await whois_task)[0]
+            except Exception:
+                whois_v = None
+            if _reg.status(d, dns_v, whois_v) is False:
+                return _reg.skipped_subdomains(), False
+        return await _subdomains_value(d, bool(wait))
+
     results = await asyncio.gather(
-        _cached("dns", d, dns_fn),
+        dns_task,
         _cached("ssl", d, ssl_fn),
-        _cached("whois", d, whois_fn),
-        _subdomains_value(d, bool(wait)),
+        whois_task,
+        subs_fn(),
         _cached("email", d, email_fn),
         return_exceptions=True,
     )
@@ -171,10 +210,18 @@ async def lookup(domain: str, wait: int = 0):
         return x
 
     dns_t, ssl_t, whois_t, subs_t, email_t = [safe(r) for r in results]
+    registered = _reg.status(d, dns_t[0], whois_t[0])
+    extra = _reg.notes(d, registered, whois_t[0])
+    if registered is False:
+        whois_t = (_reg.tidy_whois(whois_t[0]), whois_t[1])
+    if _reg.dns_empty(dns_t[0]):
+        ssl_t = (_reg.tidy_ssl(ssl_t[0]), ssl_t[1])
 
     return JSONResponse(
         {
             "domain": d,
+            "registered": registered,
+            **extra,
             "elapsed_ms": int((time.time() - t0) * 1000),
             "cached": {
                 "dns": dns_t[1], "ssl": ssl_t[1], "whois": whois_t[1],
@@ -193,6 +240,10 @@ async def lookup(domain: str, wait: int = 0):
 async def dns_only(domain: str):
     d = _validate(domain)
     val, _ = await _cached("dns", d, lambda: with_timeout("dns", lambda: get_dns_records(d)))
+    if _reg.dns_empty(val):
+        extra = await _reg_fields(d, dns_val=val)
+        if extra:
+            return {**val, **extra}
     return val
 
 
@@ -200,6 +251,16 @@ async def dns_only(domain: str):
 async def ssl_only(domain: str):
     d = _validate(domain)
     val, _ = await _cached("ssl", d, lambda: with_timeout("ssl", lambda: get_ssl_info(d)))
+    if isinstance(val, dict) and "error" in val:
+        extra = await _reg_fields(d)
+        if extra:
+            return {**_reg.tidy_ssl(val), **extra}
+        try:
+            dns_v, _ = await _cached("dns", d, lambda: with_timeout("dns", lambda: get_dns_records(d)))
+        except Exception:
+            dns_v = None
+        if _reg.dns_empty(dns_v):
+            return _reg.tidy_ssl(val)
     return val
 
 
@@ -207,6 +268,12 @@ async def ssl_only(domain: str):
 async def whois_only(domain: str):
     d = _validate(domain)
     val, _ = await _cached("whois", d, lambda: with_timeout("whois", lambda: get_whois(d)))
+    if isinstance(val, dict) and ("error" in val or not (val.get("registrar") or val.get("created"))):
+        extra = await _reg_fields(d, whois_val=val)
+        if extra:
+            return {**_reg.tidy_whois(val), **extra}
+        if "error" in val and _reg.registrable(d) != d:
+            return {**val, "note": _reg.parent_note(d)}
     return val
 
 
@@ -235,6 +302,9 @@ async def _subdomains_value(d: str, wait: bool):
 @app.get("/domain/{domain}/subdomains")
 async def subs_only(domain: str, wait: int = 0):
     d = _validate(domain)
+    extra = await _reg_fields(d)
+    if extra:
+        return {**_reg.skipped_subdomains(), **extra}
     val, _ = await _subdomains_value(d, bool(wait))
     return val
 
@@ -243,6 +313,10 @@ async def subs_only(domain: str, wait: int = 0):
 async def email_only(domain: str):
     d = _validate(domain)
     val, _ = await _cached("email", d, lambda: with_timeout("email", lambda: get_email_security(d)))
+    if isinstance(val, dict) and not (val.get("spf") or {}).get("present") and not (val.get("dmarc") or {}).get("present"):
+        extra = await _reg_fields(d)
+        if extra:
+            return {**val, **extra}
     return val
 
 # ---------- Sprint G: public demo endpoint ----------
@@ -289,10 +363,20 @@ async def demo_lookup(domain: str, request: Request):
     dns_t = await _cached("dns", d, lambda: with_timeout("dns", lambda: get_dns_records(d)))
     ssl_t = await _cached("ssl", d, lambda: with_timeout("ssl", lambda: get_ssl_info(d)))
     whois_t = await _cached("whois", d, lambda: with_timeout("whois", lambda: get_whois(d)))
-    subs_t = await _cached("subdomains", d, lambda: with_timeout("subdomains", lambda: get_subdomains(d)))
+    registered = _reg.status(d, dns_t[0], whois_t[0])
+    if registered is False:
+        subs_t = (_reg.skipped_subdomains(), False)
+    else:
+        subs_t = await _cached("subdomains", d, lambda: with_timeout("subdomains", lambda: get_subdomains(d)))
     email_t = await _cached("email", d, lambda: with_timeout("email", lambda: get_email_security(d)))
+    if registered is False:
+        whois_t = (_reg.tidy_whois(whois_t[0]), whois_t[1])
+    if _reg.dns_empty(dns_t[0]):
+        ssl_t = (_reg.tidy_ssl(ssl_t[0]), ssl_t[1])
     return {
         "domain": d,
+        "registered": registered,
+        **_reg.notes(d, registered, whois_t[0]),
         "demo_meta": {
             "requests_used_today": count,
             "daily_limit": DEMO_DAILY_LIMIT,
