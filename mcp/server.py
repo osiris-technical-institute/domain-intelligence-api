@@ -15,7 +15,8 @@ call from their provider's shared addresses (Claude and ChatGPT connectors, the 
 share one pool per provider: 10,000 a month at up to 120 a minute. All keyless use together stops
 at 2,000 calls a day. Keyless calls go straight to the local API (not through RapidAPI) and are counted in
 Redis. When they run out, an API key keeps it going: a free OTI Labs key by email (1,000 more a
-month), a free RapidAPI key, or prepaid OTI Labs credits.
+month), a free RapidAPI key, or prepaid OTI Labs credits. The check_usage tool reports what is
+left (keyless allowance or key credits) without using a lookup.
 
 Run:  uvicorn server:app --host 127.0.0.1 --port 8002 --proxy-headers
 Test against a local API instead of RapidAPI: set DI_API_BASE and DI_PROXY_SECRET.
@@ -79,7 +80,7 @@ OWN_KEY_HINT = {
     "openai": "send an API key as X-OTI-Key or X-RapidAPI-Key from a client that can set headers (Claude Code, Cursor, VS Code, Windsurf)",
     "smithery": "add an API key in this server's connection settings on Smithery (the X-RapidAPI-Key field takes both kinds of key)",
 }
-VERSION = "1.3.4"
+VERSION = "1.4.0"
 # OTI Labs keys (prepaid packs, metered keys) are checked and charged by the API itself.
 OTI_KEY_PREFIX = "oti_"
 KEYS_URL = "https://oti-labs.com/domain-intelligence-api#pricing"   # every way to get a key
@@ -118,7 +119,8 @@ mcp = MCPServer(
         "connectors share a larger pool per provider). After that, send an API key: an OTI Labs key "
         "(starts with oti_) as X-OTI-Key, or a RapidAPI key subscribed to the Domain Intelligence API as "
         "X-RapidAPI-Key. Either also works as Authorization: Bearer. A free OTI Labs key (1,000 lookups a "
-        f"month, just an email) is at {FREE_KEY_URL}; prepaid credits and other options: {KEYS_URL}"
+        f"month, just an email) is at {FREE_KEY_URL}; prepaid credits and other options: {KEYS_URL}. "
+        "check_usage shows how many lookups are left without using one."
     ),
 )
 
@@ -504,6 +506,115 @@ async def email_security(domain: Domain, ctx: Context) -> dict[str, Any]:
     may not be found."""
     d = _clean_domain(domain)
     return await _fetch(ctx, f"/domain/{d}/email-security")
+
+
+def _month_reset(now: datetime.datetime) -> str:
+    y, m = (now.year + 1, 1) if now.month == 12 else (now.year, now.month + 1)
+    return f"{y:04d}-{m:02d}-01T00:00:00Z"
+
+
+async def _keyless_usage(ctx: Context) -> dict[str, Any]:
+    """What the keyless counters say for this caller. Reads only; nothing is counted."""
+    ip = ((ctx.headers or {}).get("x-forwarded-for") or "").split(",")[0].strip()
+    bucket, provider = _bucket(ip, ctx.headers)
+    monthly, per_minute = (PROVIDER_MONTHLY, PROVIDER_PER_MINUTE) if provider else (KEYLESS_MONTHLY, KEYLESS_PER_MINUTE)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    used = day_used = None
+    try:
+        r = _rds()
+        used, day_used = await r.mget(f"{KEY_PREFIX}:{bucket}:{now:%Y-%m}", f"{KEY_PREFIX}:calls:{now:%Y-%m-%d}")
+        used, day_used = min(int(used or 0), monthly), int(day_used or 0)
+    except Exception:
+        pass
+    if provider:
+        counted = (f"One pool shared by everyone using this server through {PROVIDER_LABEL[provider]}'s "
+                   "hosted connector (calls arrive from its shared addresses, so they can't be told apart).")
+    else:
+        counted = "Per client IP address (IPv6: per /64), per calendar month in UTC."
+    out: dict[str, Any] = {
+        "key": "none (keyless)",
+        "counted": counted,
+        "monthly_limit": monthly,
+        "used_this_month": used,
+        "left_this_month": None if used is None else max(0, monthly - used),
+        "resets": _month_reset(now),
+        "per_minute_limit": per_minute,
+        "server_daily_limit": {
+            "limit": KEYLESS_DAILY_CEILING,
+            "left_today": None if day_used is None else max(0, KEYLESS_DAILY_CEILING - day_used),
+            "resets": f"{(now + datetime.timedelta(days=1)):%Y-%m-%d}T00:00:00Z",
+            "note": "All keyless use on this server together. Rarely reached.",
+        },
+        "what_counts": "Each lookup tool call that returns a result. check_usage itself and calls the "
+                       "server refuses are not counted.",
+        "when_used_up": ("Lookup tools return an error saying the free keyless lookups for this month are used "
+                         "up, with how to add a key. Nothing is broken; it resumes at the reset time, or "
+                         "right away with a key."),
+        "more_lookups": (f"A free OTI Labs key adds 1,000 a month (just an email): {FREE_KEY_URL}. Send it as "
+                         f"the X-OTI-Key header. Prepaid credits and other options: {KEYS_URL}"),
+    }
+    if used is None:
+        out["note"] = "The usage counter couldn't be read just now. Try again in a moment."
+    if provider:
+        out["more_lookups"] = f"For lookups of your own, {OWN_KEY_HINT[provider]}: {KEYS_URL}"
+    return out
+
+
+async def _oti_usage(ctx: Context, key: str) -> dict[str, Any]:
+    ip = ((ctx.headers or {}).get("x-forwarded-for") or "").split(",")[0].strip()
+    headers = {"X-OTI-Key": key, "User-Agent": f"oti-labs-domain-intelligence-mcp/{VERSION}"}
+    if ip:
+        headers["X-Forwarded-For"] = ip   # the API rate-limits key checks per client, not per MCP server
+    try:
+        r = await _http().get(f"{INTERNAL_BASE}/key/status", headers=headers)
+    except httpx.HTTPError as e:
+        raise ToolError(f"Could not reach the API: {type(e).__name__}. Try again in a moment.")
+    if r.status_code == 401:
+        raise ToolError(f"That OTI Labs key isn't recognised. Keys start with oti_. A free one: {FREE_KEY_URL}")
+    if r.status_code == 429:
+        raise ToolError("Too many usage checks. Wait a minute and try again.")
+    st = _parse(r)
+    out: dict[str, Any] = {"key": f"OTI Labs key {st.get('key', '')}", "status": st.get("status")}
+    if st.get("unlimited"):
+        out["credits"] = "unlimited"
+    else:
+        out["lookups_left"] = st.get("credits_remaining")
+        if st.get("free_monthly"):
+            out["free_monthly"] = st.get("free_monthly")
+            out["free_left_this_month"] = st.get("free_left")
+            out["free_renews"] = st.get("free_renews")
+        out["prepaid_credits_left"] = st.get("credits_paid")
+    out["used_today"] = st.get("used_today")
+    out["used_last_30_days"] = st.get("used_last_30_days")
+    out["what_counts"] = ("Each lookup that returns a result uses one: this month's free calls first, then "
+                          "prepaid credits. Failed calls are refunded. check_usage is free.")
+    out["when_used_up"] = (f"Lookup tools return an error (HTTP 402) with the renewal date or where to buy "
+                           f"credits: {KEYS_URL}. Buying with the same email tops up this key.")
+    out["details"] = "Daily chart and balance: https://oti-labs.com/my-key"
+    return out
+
+
+@mcp.tool(title="Usage and limits", annotations=_read_only("Usage and limits"), structured_output=True)
+async def check_usage(ctx: Context) -> dict[str, Any]:
+    """How many lookups this connection has left, and what happens at the limit. Without a key: the
+    free keyless allowance (used, left, reset time; hosted Claude and ChatGPT connectors share one
+    pool). With an OTI Labs key: free calls and prepaid credits left. With a RapidAPI key: where to
+    see that plan's quota. Doesn't use a lookup."""
+    key = _api_key(ctx)
+    try:
+        day = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+        await _rds().hincrby(f"{USAGE_PREFIX}:{day}", "meta:usage_checks", 1)
+    except Exception:
+        pass
+    if key.startswith(OTI_KEY_PREFIX):
+        return await _oti_usage(ctx, key)
+    if key:
+        return {"key": "RapidAPI key",
+                "counted": "By RapidAPI, on the plan this key is subscribed to (free plan: 1,000 requests a month).",
+                "details": f"See the quota and usage in your RapidAPI dashboard: {PRICING}",
+                "when_used_up": "Lookup tools return a quota error (HTTP 429) with upgrade options.",
+                "more_lookups": f"A free OTI Labs key adds 1,000 a month (just an email): {FREE_KEY_URL}"}
+    return await _keyless_usage(ctx)
 
 
 @mcp.custom_route("/healthz", methods=["GET"])

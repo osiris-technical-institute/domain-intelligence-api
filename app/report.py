@@ -16,6 +16,7 @@ from app.ssl_lookup import get_ssl_info
 from app.whois_lookup import get_whois
 from app.subdomains import get_subdomains
 from app.email_security import get_email_security
+from app import registration as _reg
 from app.cache import cached_call, get_client as get_redis
 from app.timeouts import with_timeout
 from app.seed_domains import SITEMAP_DOMAINS
@@ -59,14 +60,26 @@ async def _gather_data(domain: str) -> dict:
             log.warning("report_gather_err ns=%s domain=%s err=%s", ns, domain, e)
             return {"error": f"{type(e).__name__}: {e}"}
 
+    dns_task = asyncio.ensure_future(safe("dns", lambda: get_dns_records(domain)))
+    whois_task = asyncio.ensure_future(safe("whois", lambda: get_whois(domain)))
+
+    async def subs():
+        # Skip the subdomain search for a name that isn't registered (see app/registration.py).
+        dns_v = await dns_task
+        if _reg.registrable(domain) == domain and _reg.dns_empty(dns_v):
+            if _reg.status(domain, dns_v, await whois_task) is False:
+                return _reg.skipped_subdomains()
+        return await safe("subdomains", lambda: get_subdomains(domain))
+
     dns_t, ssl_t, whois_t, subs_t, email_t = await asyncio.gather(
-        safe("dns", lambda: get_dns_records(domain)),
+        dns_task,
         safe("ssl", lambda: get_ssl_info(domain)),
-        safe("whois", lambda: get_whois(domain)),
-        safe("subdomains", lambda: get_subdomains(domain)),
+        whois_task,
+        subs(),
         safe("email", lambda: get_email_security(domain)),
     )
     return {
+        "registered": _reg.status(domain, dns_t, whois_t),
         "dns": dns_t,
         "ssl": ssl_t,
         "whois": whois_t,

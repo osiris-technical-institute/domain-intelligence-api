@@ -974,6 +974,17 @@
           "domain": {
             "type": "string"
           },
+          "registered": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "false: the registry has no record of the domain and it has no DNS records (the subdomain search is skipped). true: WHOIS or DNS shows it exists. null: can't be told (rate-limited or silent registry, or a hostname below a registered domain)."
+          },
+          "note": {
+            "type": "string",
+            "description": "Present when registered is false, saying the domain isn't registered."
+          },
           "elapsed_ms": {
             "type": "integer",
             "description": "Server time for this request"
