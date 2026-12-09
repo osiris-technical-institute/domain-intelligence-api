@@ -126,5 +126,5 @@ def tidy_whois(whois):
 
 def tidy_ssl(ssl):
     if isinstance(ssl, dict) and "error" in ssl:
-        return {**ssl, "error": "no DNS records: the domain doesn't resolve, so there is no certificate to read"}
+        return {**ssl, "error": "no DNS records: this name doesn't resolve, so there is no certificate to read"}
     return ssl

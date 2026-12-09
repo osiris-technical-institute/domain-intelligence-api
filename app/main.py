@@ -213,7 +213,9 @@ async def lookup(domain: str, wait: int = 0):
     registered = _reg.status(d, dns_t[0], whois_t[0])
     extra = _reg.notes(d, registered, whois_t[0])
     if registered is False:
-        whois_t, ssl_t = (_reg.tidy_whois(whois_t[0]), whois_t[1]), (_reg.tidy_ssl(ssl_t[0]), ssl_t[1])
+        whois_t = (_reg.tidy_whois(whois_t[0]), whois_t[1])
+    if _reg.dns_empty(dns_t[0]):
+        ssl_t = (_reg.tidy_ssl(ssl_t[0]), ssl_t[1])
 
     return JSONResponse(
         {
@@ -253,6 +255,12 @@ async def ssl_only(domain: str):
         extra = await _reg_fields(d)
         if extra:
             return {**_reg.tidy_ssl(val), **extra}
+        try:
+            dns_v, _ = await _cached("dns", d, lambda: with_timeout("dns", lambda: get_dns_records(d)))
+        except Exception:
+            dns_v = None
+        if _reg.dns_empty(dns_v):
+            return _reg.tidy_ssl(val)
     return val
 
 
@@ -362,7 +370,9 @@ async def demo_lookup(domain: str, request: Request):
         subs_t = await _cached("subdomains", d, lambda: with_timeout("subdomains", lambda: get_subdomains(d)))
     email_t = await _cached("email", d, lambda: with_timeout("email", lambda: get_email_security(d)))
     if registered is False:
-        whois_t, ssl_t = (_reg.tidy_whois(whois_t[0]), whois_t[1]), (_reg.tidy_ssl(ssl_t[0]), ssl_t[1])
+        whois_t = (_reg.tidy_whois(whois_t[0]), whois_t[1])
+    if _reg.dns_empty(dns_t[0]):
+        ssl_t = (_reg.tidy_ssl(ssl_t[0]), ssl_t[1])
     return {
         "domain": d,
         "registered": registered,
