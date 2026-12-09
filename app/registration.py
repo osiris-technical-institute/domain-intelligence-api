@@ -100,3 +100,31 @@ def skipped_subdomains() -> dict:
     """Subdomain result for a name that isn't registered (the search is skipped)."""
     return {"count": 0, "live_count": 0, "returned": 0, "subdomains": [], "live": [], "pools": [],
             "sources_used": ["skipped: domain is not registered"]}
+
+
+def parent_note(domain: str) -> str:
+    parent = registrable(domain)
+    return (f"{domain} is a hostname under {parent}. Registration data (WHOIS) belongs to {parent}: "
+            "look that domain up for it.")
+
+
+def notes(domain: str, registered, whois) -> dict:
+    """The `note` field for a response, if any: not registered, or a hostname whose WHOIS failed."""
+    if registered is False:
+        return {"note": note(domain)}
+    if registered is None and registrable(domain) != domain and isinstance(whois, dict) and "error" in whois:
+        return {"note": parent_note(domain)}
+    return {}
+
+
+def tidy_whois(whois):
+    """Plain wording for a not-registered domain instead of "all sources failed" (attempts are kept)."""
+    if isinstance(whois, dict) and "error" in whois:
+        return {**whois, "error": "not registered: the registry has no record of this domain"}
+    return whois
+
+
+def tidy_ssl(ssl):
+    if isinstance(ssl, dict) and "error" in ssl:
+        return {**ssl, "error": "no DNS records: the domain doesn't resolve, so there is no certificate to read"}
+    return ssl

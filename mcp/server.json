@@ -3,7 +3,7 @@
   "name": "com.oti-labs/domain-intelligence",
   "title": "Domain Intelligence",
   "description": "WHOIS/RDAP, DNS, SSL, live subdomains with IPs, and SPF/DMARC/DKIM for any domain.",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "websiteUrl": "https://oti-labs.com/mcp-server",
   "repository": {
     "url": "https://github.com/osiris-technical-institute/domain-intelligence-api",

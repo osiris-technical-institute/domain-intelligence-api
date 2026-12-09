@@ -211,7 +211,9 @@ async def lookup(domain: str, wait: int = 0):
 
     dns_t, ssl_t, whois_t, subs_t, email_t = [safe(r) for r in results]
     registered = _reg.status(d, dns_t[0], whois_t[0])
-    extra = {"note": _reg.note(d)} if registered is False else {}
+    extra = _reg.notes(d, registered, whois_t[0])
+    if registered is False:
+        whois_t, ssl_t = (_reg.tidy_whois(whois_t[0]), whois_t[1]), (_reg.tidy_ssl(ssl_t[0]), ssl_t[1])
 
     return JSONResponse(
         {
@@ -250,7 +252,7 @@ async def ssl_only(domain: str):
     if isinstance(val, dict) and "error" in val:
         extra = await _reg_fields(d)
         if extra:
-            return {**val, **extra}
+            return {**_reg.tidy_ssl(val), **extra}
     return val
 
 
@@ -261,7 +263,9 @@ async def whois_only(domain: str):
     if isinstance(val, dict) and ("error" in val or not (val.get("registrar") or val.get("created"))):
         extra = await _reg_fields(d, whois_val=val)
         if extra:
-            return {**val, **extra}
+            return {**_reg.tidy_whois(val), **extra}
+        if "error" in val and _reg.registrable(d) != d:
+            return {**val, "note": _reg.parent_note(d)}
     return val
 
 
@@ -357,10 +361,12 @@ async def demo_lookup(domain: str, request: Request):
     else:
         subs_t = await _cached("subdomains", d, lambda: with_timeout("subdomains", lambda: get_subdomains(d)))
     email_t = await _cached("email", d, lambda: with_timeout("email", lambda: get_email_security(d)))
+    if registered is False:
+        whois_t, ssl_t = (_reg.tidy_whois(whois_t[0]), whois_t[1]), (_reg.tidy_ssl(ssl_t[0]), ssl_t[1])
     return {
         "domain": d,
         "registered": registered,
-        **({"note": _reg.note(d)} if registered is False else {}),
+        **_reg.notes(d, registered, whois_t[0]),
         "demo_meta": {
             "requests_used_today": count,
             "daily_limit": DEMO_DAILY_LIMIT,
