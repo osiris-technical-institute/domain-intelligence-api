@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Domain Intelligence API",
-    "version": "0.7.0",
+    "version": "0.7.1",
     "description": "WHOIS/RDAP, DNS, SSL/TLS, subdomains and email security (SPF, DMARC, DKIM) for any domain, in one REST call. /lookup/{domain} runs all five lookups in parallel; each section is also its own endpoint. If one section fails it is returned as an object with an `error` field and the rest of the response is unaffected. Successful results are cached per section: DNS 5 min, WHOIS 1 h, SSL 6 h, subdomains 24 h, email security 1 h. Source code (MIT): https://github.com/osiris-technical-institute/domain-intelligence-api",
     "x-rapidapi-category": "Cybersecurity",
     "contact": {
@@ -983,7 +983,7 @@
           },
           "note": {
             "type": "string",
-            "description": "Present when registered is false, saying the domain isn't registered."
+            "description": "Present when registered is false, saying the domain isn't registered, or when a hostname's WHOIS lookup fails, naming the registrable domain to look up instead."
           },
           "elapsed_ms": {
             "type": "integer",
@@ -1119,6 +1119,17 @@
           "_source": {
             "type": "string",
             "description": "Tier that answered, e.g. rdap.org, iana-bootstrap:..., fallback:..., port43:whois.nic.fr"
+          },
+          "registered": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Only present when the domain isn't registered (the registry has no record of it and it has no DNS records); then false."
+          },
+          "note": {
+            "type": "string",
+            "description": "Only present when the domain isn't registered, saying so, or for a hostname below a registered domain, naming the domain to look up instead."
           }
         }
       },
@@ -1166,6 +1177,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "registered": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Only present when the domain isn't registered (the registry has no record of it and it has no DNS records); then false."
+          },
+          "note": {
+            "type": "string",
+            "description": "Only present when the domain isn't registered, saying so."
           }
         }
       },
@@ -1205,6 +1227,17 @@
           "signature_algorithm": {
             "type": "string",
             "description": "e.g. sha256WithRSAEncryption or ecdsa-with-SHA384 (dotted OID if unnamed)"
+          },
+          "registered": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Only present when the domain isn't registered (the registry has no record of it and it has no DNS records); then false."
+          },
+          "note": {
+            "type": "string",
+            "description": "Only present when the domain isn't registered, saying so."
           }
         }
       },
@@ -1257,6 +1290,17 @@
               "type": "string"
             },
             "description": "Only present when fewer than 20 names were found and some sources failed"
+          },
+          "registered": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Only present when the domain isn't registered (the registry has no record of it and it has no DNS records); then false. The subdomain search is skipped."
+          },
+          "note": {
+            "type": "string",
+            "description": "Only present when the domain isn't registered, saying so."
           }
         }
       },
@@ -1346,6 +1390,17 @@
                 "type": "string"
               }
             }
+          },
+          "registered": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Only present when the domain isn't registered (the registry has no record of it and it has no DNS records); then false."
+          },
+          "note": {
+            "type": "string",
+            "description": "Only present when the domain isn't registered, saying so."
           }
         }
       },
@@ -1372,6 +1427,17 @@
               "type": "string"
             },
             "description": "WHOIS only: what each tier returned"
+          },
+          "registered": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Only present when the domain isn't registered (the registry has no record of it and it has no DNS records); then false."
+          },
+          "note": {
+            "type": "string",
+            "description": "Only present when the domain isn't registered, saying so, or for a hostname below a registered domain, naming the domain to look up instead."
           }
         }
       },
@@ -1380,6 +1446,17 @@
         "properties": {
           "domain": {
             "type": "string"
+          },
+          "registered": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "false: the registry has no record of the domain and it has no DNS records (the subdomain search is skipped). true: WHOIS or DNS shows it exists. null: can't be told (rate-limited or silent registry, or a hostname below a registered domain)."
+          },
+          "note": {
+            "type": "string",
+            "description": "Present when registered is false, saying the domain isn't registered, or when a hostname's WHOIS lookup fails, naming the registrable domain to look up instead."
           },
           "demo_meta": {
             "type": "object",
