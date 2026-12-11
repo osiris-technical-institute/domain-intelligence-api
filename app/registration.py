@@ -29,8 +29,10 @@ _NOT_FOUND = re.compile(r"direct status 404|no-match|no match|not found", re.I)
 # Notes that mean "we couldn't get an answer" - any of these makes the result unknown.
 _UNSURE = re.compile(r"429|status 5\d\d|timeout|timed out|no response|refused|unreachable|"
                      r"error|exception|ssl|connect", re.I)
-# Neutral notes: this path doesn't exist for the TLD, so it says nothing either way.
-_NEUTRAL = re.compile(r"tld not in registry|no hardcoded entry|rdap\.org status 404|no server", re.I)
+# Neutral notes: this path doesn't exist for the TLD, so it says nothing either way. rdap.org is
+# only a redirector, so nothing it reports (a 404, a 429, a timeout) is authoritative: the
+# registry's own RDAP server and port-43 WHOIS are asked directly after it.
+_NEUTRAL = re.compile(r"^rdap\.org:|tld not in registry|no hardcoded entry|rdap\.org status 404|no server", re.I)
 _FREE = {"free", "available", "not registered", "no match"}
 
 
