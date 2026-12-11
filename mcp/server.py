@@ -83,7 +83,7 @@ OWN_KEY_HINT = {
                "with your own key as X-OTI-Key, instead of ChatGPT's hosted connector"),
     "smithery": "add an API key in this server's connection settings on Smithery (the X-RapidAPI-Key field takes both kinds of key)",
 }
-VERSION = "1.4.1"
+VERSION = "1.4.2"
 # OTI Labs keys (prepaid packs, metered keys) are checked and charged by the API itself.
 OTI_KEY_PREFIX = "oti_"
 KEYS_URL = "https://oti-labs.com/domain-intelligence-api#pricing"   # every way to get a key
@@ -482,7 +482,8 @@ async def domain_lookup(domain: Domain, ctx: Context, wait: Wait = False,
 async def whois_lookup(domain: Domain, ctx: Context) -> dict[str, Any]:
     """Registration data for a domain: registrar, created, updated and expiry dates, nameservers and
     status. RDAP first (rdap.org, IANA bootstrap, 22 fallback servers), then port-43 WHOIS as a
-    fallback (some ccTLD registries publish little or nothing). `_source` says which one answered. Use it for domain age, expiry or registrar checks."""
+    fallback (some ccTLD registries publish little or nothing). `_source` says which one answered. Use it for domain age, expiry or registrar checks.
+    If the domain isn't registered, the result also has `registered: false` and a `note` saying so. For a hostname below a registered domain, a `note` names the domain to look up instead."""
     d = _clean_domain(domain)
     return await _fetch(ctx, f"/domain/{d}/whois")
 
@@ -490,7 +491,8 @@ async def whois_lookup(domain: Domain, ctx: Context) -> dict[str, Any]:
 @mcp.tool(title="DNS records", annotations=_read_only("DNS records"), structured_output=True)
 @_doc
 async def dns_records(domain: Domain, ctx: Context) -> dict[str, Any]:
-    """DNS records for a domain: A, AAAA, MX, TXT, NS, CAA and SOA, resolved in parallel."""
+    """DNS records for a domain: A, AAAA, MX, TXT, NS, CAA and SOA, resolved in parallel.
+    If the domain isn't registered, the result also has `registered: false` and a `note` saying so."""
     d = _clean_domain(domain)
     return await _fetch(ctx, f"/domain/{d}/dns")
 
@@ -499,7 +501,8 @@ async def dns_records(domain: Domain, ctx: Context) -> dict[str, Any]:
 @_doc
 async def ssl_certificate(domain: Domain, ctx: Context) -> dict[str, Any]:
     """The certificate a domain serves on port 443, from a live TLS handshake: issuer, subject,
-    valid_from, valid_to, days_until_expiry, SANs, signature algorithm and serial number."""
+    valid_from, valid_to, days_until_expiry, SANs, signature algorithm and serial number.
+    If the domain isn't registered, the result also has `registered: false` and a `note` saying so."""
     d = _clean_domain(domain)
     return _trim_sans(await _fetch(ctx, f"/domain/{d}/ssl"))
 
@@ -511,7 +514,8 @@ async def subdomains(domain: Domain, ctx: Context, wait: Wait = False,
     """Subdomains of a domain from certificate transparency logs, passive DNS and DNS brute force.
     `live` lists hosts that resolve now, each with its IP; `subdomains` lists every name found, live
     first; `pools` summarises large shared-infrastructure zones. The first lookup of a domain is a fast
-    snapshot and later ones are fuller; set wait=true to wait for every source (up to about 20 s)."""
+    snapshot and later ones are fuller; set wait=true to wait for every source (up to about 20 s).
+    If the domain isn't registered, the result also has `registered: false` and a `note` saying so. The search is then skipped."""
     d = _clean_domain(domain)
     data = await _fetch(ctx, f"/domain/{d}/subdomains", {"wait": 1} if wait else None)
     return _trim_subdomains(data, _clamp(limit))
@@ -522,7 +526,7 @@ async def subdomains(domain: Domain, ctx: Context, wait: Wait = False,
 async def email_security(domain: Domain, ctx: Context) -> dict[str, Any]:
     """Email authentication for a domain: SPF and DMARC records, and DKIM keys found by probing about
     29 common selectors (Google, Microsoft 365, Mailchimp, SendGrid and others). Custom selectors
-    may not be found."""
+    may not be found. If the domain isn't registered, the result also has `registered: false` and a `note` saying so."""
     d = _clean_domain(domain)
     return await _fetch(ctx, f"/domain/{d}/email-security")
 

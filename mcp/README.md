@@ -23,7 +23,7 @@ An [MCP](https://modelcontextprotocol.io) server that gives AI agents and assist
 | `email_security` | SPF, DMARC, and DKIM keys from ~29 common selectors. |
 | `check_usage` | Lookups left and when they reset: the keyless allowance for your IP (or your app's shared pool), or the free calls and credits on your OTI Labs key. Doesn't use a lookup. |
 
-All tools are read-only.
+All tools are read-only. If a domain isn't registered, every lookup tool says so: the result has `registered: false` and a `note`.
 
 ## Setup
 
