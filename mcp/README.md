@@ -29,6 +29,8 @@ All tools are read-only. If a domain isn't registered, every lookup tool says so
 
 These work without a key. To use a key, add the header shown at the end of this section.
 
+**Claude (web, desktop and mobile)**: add it in one click from the [Claude directory](https://claude.ai/directory/connectors/oti-labs-domain-intelligence). It uses the shared pool for Claude users; to use your own key in Claude Desktop, use the `mcp-remote` setup below instead.
+
 **Claude Code**
 
 ```bash
