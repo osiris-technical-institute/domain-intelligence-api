@@ -90,6 +90,8 @@ Each successful (2xx) response uses one credit and carries an `X-Credits-Remaini
 
 AI agents and assistants can use the API as tools through the hosted MCP server at `https://oti-labs.com/mcp` (Streamable HTTP, registry name `com.oti-labs/domain-intelligence`). No key is needed for the first 1,000 lookups a month per IP. After that, send an API key: an OTI Labs key as `X-OTI-Key` ([free by email](https://oti-labs.com/free-api-key), 1,000 lookups a month), or a RapidAPI key as `X-RapidAPI-Key` (its free plan also adds 1,000 a month). Either also works as `Authorization: Bearer`.
 
+In Claude (web, desktop and mobile), add it in one click from the [Claude directory](https://claude.ai/directory/connectors/oti-labs-domain-intelligence). In Claude Code:
+
 ```bash
 claude mcp add --transport http domain-intelligence https://oti-labs.com/mcp
 ```
