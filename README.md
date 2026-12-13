@@ -130,9 +130,11 @@ Registrant contact details are not returned. Some registries (for example .uk an
 **SSL.** A direct TLS handshake on port 443 with a 5 s socket timeout, no third-party scanner. The certificate is returned even if it is expired, self-signed or issued for another name, so you see what is actually deployed. `signature_algorithm` is a name such as `ecdsa-with-SHA384`.
 
 **Subdomains.**
-- **Sources, run concurrently:** crt.sh and certspotter (certificate transparency logs); hackertarget, rapiddns and VirusTotal v3 (passive DNS; VirusTotal paginated to about 120 results); DNS brute-force with a 773-name wordlist across 8 public resolvers (Cloudflare, Google, Quad9, OpenDNS), resolving A and CNAME. Each HTTP source has a 2.5 s connect timeout so an unreachable host fails fast.
-- **Optional subfinder:** if the [`subfinder`](https://github.com/projectdiscovery/subfinder) binary is installed, it runs as a background source that adds 25+ more passive sources. If it is absent, `sources_used` shows `subfinder: skipped`.
-- **Wildcard detection:** three random labels are resolved first. If the zone answers them, brute-force is skipped so a `*.domain` wildcard can't flood the results; the CT and passive-DNS sources still run.
+- **Sources, run concurrently:** THC (`ip.thc.org`, passive DNS, read page by page; on very large domains the paging continues in the background, up to 50,000 names, and stops early when THC's per-IP allowance runs low); RapidDNS (passive DNS); history (every name this server found for the domain before, kept in SQLite and checked again); and DNS brute-force with a 773-name base wordlist plus words learned from earlier results, resolving A and CNAME. Cert Spotter (certificate transparency) joins when `CERTSPOTTER_API_KEY` is set (free plan: 10 queries an hour, kept for API callers and people). Each HTTP source has a 2.5 s connect timeout so an unreachable host fails fast.
+- **Background steps:** names from the TLS certificates of up to 40 live hosts, and checked variations of the names found (for example numbered hosts).
+- **Optional sources, off by default:** crt.sh, hackertarget, VirusTotal, subfinder and OTX are still in the code but run only when named in `SUBDOMAINS_EXTRA_SOURCES`, for self-hosters whose use fits each source's terms (crt.sh and VirusTotal's public API are for non-commercial use).
+- **Resolvers:** 8 public anycast resolvers by default. Set `SUBDOMAINS_RESOLVERS` and `SUBDOMAINS_RESOLVER_PORT` to use a local recursive resolver; if it stops answering, the public resolvers are used for 5 minutes.
+- **Wildcard detection:** random labels are resolved under the domain and each busy sub-zone. Where they answer, brute-force is skipped and names whose answer matches the catch-all don't count as live; the passive sources still run.
 - **Fast by default:** the response comes back after a ~3 s soft deadline. Slow sources keep running in the background and write the fuller result into the cache. `?wait=1` waits for every source instead, up to 22 s; a source still running then is marked `enriching` in `sources_used` and finishes in the background.
 - **Live vs historical:** a background pass resolves every discovered name (wildcard-aware) and adds `live`, a list of `{host, ip}` for names that resolve now (IP or CNAME target), and `live_count`. `subdomains` is ordered live-first. On a domain's first lookup this pass finishes after the response, so `live` appears in the cached result shortly after; until then `sources_used` includes `liveness: enriching`.
 - **Noise filtering:** large shared-infrastructure subtrees (for example `*.ns.cloudflare.com`) are collapsed into `pools` with a few representatives kept. DKIM/DMARC records and invalid hostnames are dropped.
@@ -200,11 +202,13 @@ Needs Redis; the default is `redis://127.0.0.1:6379/0`. Put Caddy or nginx in fr
 |----------|---------|
 | `REDIS_URL` | Redis connection URL |
 | `RAPIDAPI_PROXY_SECRET` | If set, every non-public route requires a matching `X-RapidAPI-Proxy-Secret` header and returns `401` otherwise. Public routes: `/health`, `/metrics`, `/docs`, `/demo/*`, `/demo-preview/*`, `/report/*`, `/reports`, `/sitemap.xml`, `/robots.txt`. |
-| `VT_API_KEY` | Enables the VirusTotal subdomain source (skipped if unset) |
-| `SUBFINDER_BIN` | Path to the subfinder binary (default `/usr/local/bin/subfinder`; skipped if missing) |
+| `CERTSPOTTER_API_KEY` | Cert Spotter account key; turns on the certificate transparency subdomain source |
+| `SUBDOMAINS_EXTRA_SOURCES` | Comma list of optional subdomain sources to turn on (`crtsh`, `hackertarget`, `virustotal` with `VT_API_KEY`, `subfinder` with `SUBFINDER_BIN`, `otx` with `OTX_API_KEY`) |
+| `SUBDOMAINS_RESOLVERS`, `SUBDOMAINS_RESOLVER_PORT` | DNS resolvers for brute-force and live checks (default: 8 public resolvers) |
+| `SUBDOMAINS_HISTORY_DB` | Where the subdomain history is kept (default `data/subdomain_history.db`; `off` turns it off) |
 | `SUBDOMAINS_WAIT_DEADLINE` | How long `wait=True` waits for slow subdomain sources (default 20 s) |
 | `SUBDOMAINS_WAIT_CAP` | Total time `?wait=1` waits for sources before returning what has finished (default 22 s, under the 25 s request timeout) |
-| `SUBDOMAINS_LIVENESS_BUDGET`, `SUBDOMAINS_LIVE_CAP` | Max names resolved in the liveness pass (5,000) and max live hosts returned (2,000) |
+| `SUBDOMAINS_LIVENESS_BUDGET`, `SUBDOMAINS_LIVENESS_BUDGET_LOCAL`, `SUBDOMAINS_LIVE_CAP` | Max names resolved in the liveness pass (5,000 on public resolvers, 30,000 on a local resolver) and max live hosts returned (2,000) |
 
 ## Repo layout
 
@@ -215,7 +219,7 @@ app/
   dns_lookup.py       A, AAAA, MX, TXT, NS, CAA, SOA
   whois_lookup.py     rdap.org -> IANA bootstrap -> 22 RDAP servers -> port-43 WHOIS (61 servers + IANA referral)
   ssl_lookup.py       Live TLS handshake
-  subdomains.py       CT logs, passive DNS, VirusTotal, DNS brute-force, optional subfinder, liveness, pools
+  subdomains.py       passive DNS (THC, RapidDNS), history, DNS brute-force, liveness, wildcard filter, pools
   email_security.py   SPF, DMARC, DKIM (29 selectors)
   report.py           HTML report pages (/report/{domain}, /reports)
   seed_domains.py     Domains listed in the sitemap and /reports

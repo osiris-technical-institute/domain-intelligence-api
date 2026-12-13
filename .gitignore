@@ -38,3 +38,6 @@ Thumbs.db
 
 # MCP server: downloaded by mcp/refresh_openai_ranges.py
 mcp/chatgpt-connectors.json
+
+# Local data (subdomain history: data/subdomain_history.db)
+data/

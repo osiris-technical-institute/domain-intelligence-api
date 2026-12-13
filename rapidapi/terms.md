@@ -1,45 +1,51 @@
-# Domain Intelligence API — Terms of Use
+# Domain Intelligence API: Terms of Use
 
-**Last updated:** 2026-04-30
+**Last updated:** 2026-12-13
 
-## 1. Service Description
-Domain Intelligence API ("the Service") is a read-only HTTP API providing aggregated public information about internet domain names, including DNS records, SSL/TLS certificate metadata, WHOIS/RDAP registration data, observed subdomains (from Certificate Transparency logs), and email-security posture (SPF/DMARC/DKIM/DNSBL).
+## 1. Service
+Domain Intelligence API ("the Service") is a read-only HTTP API that returns public information about internet domain names: DNS records, SSL/TLS certificates, WHOIS/RDAP registration data, subdomains, and email security (SPF, DMARC and DKIM).
 
-The Service is operated by Osiris Technical Institute ("we", "us") and distributed exclusively via the RapidAPI marketplace. By subscribing to any plan, you ("the Subscriber") agree to these Terms in addition to RapidAPI's own Terms of Service.
+The Service is run by OTI Labs (Osiris Technical Institute, "we", "us"). By subscribing through RapidAPI you ("the Subscriber") agree to these Terms, to RapidAPI's Terms of Service, and to our general Terms of Service at https://oti-labs.com/terms. Where they differ on use through RapidAPI, these Terms apply.
 
 ## 2. Permitted Use
 You may query the Service for:
 - Security research and threat-intelligence enrichment
+- Fraud and phishing investigation
 - IT asset inventory and attack-surface monitoring
-- Domain due-diligence and brand protection
+- Domain due diligence and brand protection
 - Educational and journalistic research
-- Integration into your own products, subject to your plan quota
+- Integration into your own products, within your plan quota
 
 ## 3. Prohibited Use
-You must NOT use the Service to:
+You must not use the Service to:
 - Conduct or facilitate unauthorized access to third-party systems
 - Build a competing aggregation product that resells substantially the same dataset
-- Circumvent rate limits, plan quotas, or authentication
-- Send queries at a rate or volume that degrades service for other Subscribers
+- Circumvent rate limits, plan quotas or authentication
+- Send queries at a rate or volume that degrades the Service for other Subscribers
 - Process personal data in violation of applicable privacy law (GDPR, CCPA, etc.)
 
-## 4. Data Sources & Accuracy
-All data is derived from public sources: authoritative DNS, public RDAP/WHOIS endpoints, the Certificate Transparency log ecosystem (crt.sh), public DNSBLs, and live TLS handshakes against the queried host. We make no warranty as to accuracy, completeness, or timeliness. Data may be cached for up to 6 hours per record type.
+## 4. Data Sources and Accuracy
+All data comes from public sources: DNS resolvers; RDAP (rdap.org, the IANA bootstrap and registry servers) with port-43 WHOIS as a fallback; passive DNS and Certificate Transparency sources and DNS brute force for subdomains, with a check of which hosts resolve now (live) and which were only seen before (historical); and live TLS handshakes with the queried host and its live subdomains. Sources can be incomplete, out of date or temporarily unavailable, and we make no warranty as to accuracy, completeness or timeliness.
 
-## 5. Service Availability
-We target 99.5% monthly availability but provide no formal SLA on free or entry-level paid plans. Scheduled maintenance and source-upstream outages are excluded.
+Results are cached for between 5 minutes and 24 hours depending on the data: DNS 5 minutes, WHOIS and email security 1 hour, SSL 6 hours, subdomains 24 hours.
 
-## 6. Billing, Refunds, Changes
-All billing is handled by RapidAPI. Refund and chargeback policy follows RapidAPI marketplace terms. We reserve the right to modify pricing with 30 days notice; existing subscriptions honor their original price through the end of the current billing cycle.
+## 5. Availability
+We aim to keep the Service available at all times but offer no formal SLA. Maintenance and outages at upstream sources can affect results.
+
+## 6. Billing, Refunds and Price Changes
+Billing for RapidAPI plans is handled by RapidAPI, and refunds and chargebacks follow RapidAPI's marketplace terms. We will give at least 30 days' notice of price changes; current subscriptions keep their price until the end of the billing period.
 
 ## 7. Suspension
-We may suspend or terminate access immediately for: violation of these Terms, fraudulent payment, or use that we reasonably believe to be malicious.
+We may suspend or end access for a violation of these Terms, fraudulent payment, or use we reasonably believe to be malicious. Where we reasonably can, we will tell you first.
 
 ## 8. Liability
-The Service is provided "AS IS". To the maximum extent permitted by law, our aggregate liability for any claim is limited to amounts paid by the Subscriber in the three (3) months preceding the claim.
+The Service is provided "as is" and "as available". To the extent the law allows, our total liability for any claim about the Service is limited to the greater of what you paid for it in the 12 months before the claim or US$50.
 
-## 9. Changes to These Terms
-We may update these Terms from time to time. Material changes will be announced via the API listing description.
+## 9. Law
+These Terms are governed by the laws of Ontario and the federal laws of Canada that apply there.
 
-## 10. Contact
-For support, billing disputes, or security disclosures: use the RapidAPI provider message channel on the API listing page.
+## 10. Changes to These Terms
+We may update these Terms from time to time. Material changes will be announced in the API listing description.
+
+## 11. Contact
+Support, billing questions and security reports: support@oti-labs.com
