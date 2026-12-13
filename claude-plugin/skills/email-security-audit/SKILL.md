@@ -7,6 +7,8 @@ description: Audit a domain's email authentication (SPF, DKIM, DMARC) and mail s
 
 Use `email_security` and `dns_records` for the domain. Both take a bare domain such as `example.com`; the DMARC record comes from `email_security`, so don't look up `_dmarc.` names directly.
 
+If the result has `registered: false`, the domain isn't registered: there is nothing to audit, and anyone could register it and set up mail as it. Say so and stop.
+
 ## 1. Mail servers (`dns.MX`)
 
 - Name the mail provider from the MX hosts: `google.com` / `googlemail.com` → Google Workspace, `mail.protection.outlook.com` → Microsoft 365, `pphosted.com` → Proofpoint, `mimecast.com` → Mimecast, and so on.

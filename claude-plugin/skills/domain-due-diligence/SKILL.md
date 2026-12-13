@@ -7,6 +7,8 @@ description: Build a due-diligence profile of a domain from live registration, D
 
 Call `domain_lookup` once. If the user needs the complete subdomain picture, call it with `wait` set to true (it can take up to about 20 seconds). A section with an `error` field is unknown; say so rather than guessing.
 
+If `registered` is false, the domain isn't registered (`note` says so). For a vendor, partner or acquisition target that is a red flag on its own. When buying, it means the name looks available: tell the user to confirm with a registrar. If `registered` is null it couldn't be told; for a hostname the `note` names the registrable domain to check instead.
+
 ## What to read in each section
 
 **Registration (`whois`)**

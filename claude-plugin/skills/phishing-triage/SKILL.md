@@ -18,6 +18,8 @@ Give the user a clear verdict backed by evidence they can check. Use the `domain
 
 Call `domain_lookup` with the domain. A section that comes back with an `error` field is unknown, not evidence either way. If a tool returns a usage-limit message, tell the user and stop retrying.
 
+If `registered` is false, the domain isn't registered at all (`note` says so): nothing is hosted there and no mail can come from it right now. A link to it is dead or mistyped, and an email showing it as the sender didn't really come from it. Someone could still register the name later, so a lookalike that isn't registered yet is worth reporting. If `registered` is null it couldn't be told; for a hostname the `note` names the domain to look up instead.
+
 ## 3. Weigh the signals
 
 Compare every date with today's date.
