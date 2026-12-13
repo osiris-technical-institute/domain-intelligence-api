@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Domain Intelligence API",
-    "version": "0.7.1",
+    "version": "0.8.0",
     "description": "WHOIS/RDAP, DNS, SSL/TLS, subdomains and email security (SPF, DMARC, DKIM) for any domain, in one REST call. /lookup/{domain} runs all five lookups in parallel; each section is also its own endpoint. If one section fails it is returned as an object with an `error` field and the rest of the response is unaffected. Successful results are cached per section: DNS 5 min, WHOIS 1 h, SSL 6 h, subdomains 24 h, email security 1 h. Source code (MIT): https://github.com/osiris-technical-institute/domain-intelligence-api",
     "x-rapidapi-category": "Cybersecurity",
     "contact": {
@@ -175,37 +175,37 @@
                     "_source": "rdap.org"
                   },
                   "subdomains": {
-                    "count": 458,
-                    "live_count": 264,
-                    "returned": 458,
+                    "count": 371,
+                    "live_count": 176,
+                    "returned": 371,
                     "subdomains": [
                       "58.email.stripe.com",
                       "59.email.stripe.com",
                       "access.stripe.com",
-                      "acp.stripe.com"
+                      "accounts.stripe.com"
                     ],
                     "live": [
                       {
                         "host": "58.email.stripe.com",
-                        "ip": "13.224.202.101"
+                        "ip": "13.249.30.129"
                       },
                       {
                         "host": "59.email.stripe.com",
-                        "ip": "13.35.107.110"
+                        "ip": "3.170.19.129"
                       },
                       {
                         "host": "access.stripe.com",
-                        "ip": "198.137.150.41"
+                        "ip": "198.137.150.111"
                       }
                     ],
                     "sources_used": [
-                      "crt.sh: unavailable",
-                      "dns-brute: 28 found",
-                      "hackertarget: rate-limited",
-                      "rapiddns: 44 found",
-                      "certspotter: 63 found",
-                      "virustotal: 240 found",
-                      "subfinder: 218 found"
+                      "history: 0 found",
+                      "dns-brute: 46 found",
+                      "certspotter: 99 found",
+                      "rapiddns: 26 found",
+                      "thc: 336 found",
+                      "tls-certs: 62 found",
+                      "permutations: 6 found"
                     ],
                     "pools": []
                   },
@@ -503,7 +503,7 @@
     "/domain/{domain}/subdomains": {
       "get": {
         "summary": "Subdomain enumeration",
-        "description": "Sources run concurrently: crt.sh and certspotter (CT logs), hackertarget, rapiddns and VirusTotal (passive DNS), DNS brute-force with a 773-name wordlist across 8 public resolvers, and subfinder (25+ passive sources) in the background. Wildcard DNS is detected and brute-force is skipped on wildcard zones. By default the response returns after about 3 s and slow sources finish in the background, filling the cache; `wait=1` waits for every source. Every name is resolved again: `live` lists names that resolve now with their IP or CNAME target, ordered first in `subdomains`. Large shared-infrastructure subtrees are collapsed into `pools`. Up to 2,000 names per response; `count` is the full total. Cached 24 h.",
+        "description": "Sources run concurrently: THC and RapidDNS (passive DNS), Cert Spotter (certificate transparency logs), names this server found for the domain before, and DNS brute-force (773 base words plus learned words). In the background: names from live hosts' TLS certificates and checked variations. Wildcard DNS is detected and brute-force is skipped on wildcard zones. By default the response returns after about 3 s and slow sources finish in the background, filling the cache; `wait=1` waits for every source. Every name is resolved again: `live` lists names that resolve now with their IP or CNAME target, ordered first in `subdomains`. Large shared-infrastructure subtrees are collapsed into `pools`. Up to 2,000 names per response; `count` is the full total. Cached 24 h.",
         "operationId": "subdomains",
         "tags": [
           "Subdomains"
@@ -550,37 +550,37 @@
                   ]
                 },
                 "example": {
-                  "count": 458,
-                  "live_count": 264,
-                  "returned": 458,
+                  "count": 371,
+                  "live_count": 176,
+                  "returned": 371,
                   "subdomains": [
                     "58.email.stripe.com",
                     "59.email.stripe.com",
                     "access.stripe.com",
-                    "acp.stripe.com"
+                    "accounts.stripe.com"
                   ],
                   "live": [
                     {
                       "host": "58.email.stripe.com",
-                      "ip": "13.224.202.101"
+                      "ip": "13.249.30.129"
                     },
                     {
                       "host": "59.email.stripe.com",
-                      "ip": "13.35.107.110"
+                      "ip": "3.170.19.129"
                     },
                     {
                       "host": "access.stripe.com",
-                      "ip": "198.137.150.41"
+                      "ip": "198.137.150.111"
                     }
                   ],
                   "sources_used": [
-                    "crt.sh: unavailable",
-                    "dns-brute: 28 found",
-                    "hackertarget: rate-limited",
-                    "rapiddns: 44 found",
-                    "certspotter: 63 found",
-                    "virustotal: 240 found",
-                    "subfinder: 218 found"
+                    "history: 0 found",
+                    "dns-brute: 46 found",
+                    "certspotter: 99 found",
+                    "rapiddns: 26 found",
+                    "thc: 336 found",
+                    "tls-certs: 62 found",
+                    "permutations: 6 found"
                   ],
                   "pools": []
                 }
@@ -803,37 +803,37 @@
                     "_source": "rdap.org"
                   },
                   "subdomains": {
-                    "count": 458,
-                    "live_count": 264,
-                    "returned": 458,
+                    "count": 371,
+                    "live_count": 176,
+                    "returned": 371,
                     "subdomains": [
                       "58.email.stripe.com",
                       "59.email.stripe.com",
                       "access.stripe.com",
-                      "acp.stripe.com"
+                      "accounts.stripe.com"
                     ],
                     "live": [
                       {
                         "host": "58.email.stripe.com",
-                        "ip": "13.224.202.101"
+                        "ip": "13.249.30.129"
                       },
                       {
                         "host": "59.email.stripe.com",
-                        "ip": "13.35.107.110"
+                        "ip": "3.170.19.129"
                       },
                       {
                         "host": "access.stripe.com",
-                        "ip": "198.137.150.41"
+                        "ip": "198.137.150.111"
                       }
                     ],
                     "sources_used": [
-                      "crt.sh: unavailable",
-                      "dns-brute: 28 found",
-                      "hackertarget: rate-limited",
-                      "rapiddns: 44 found",
-                      "certspotter: 63 found",
-                      "virustotal: 240 found",
-                      "subfinder: 218 found"
+                      "history: 0 found",
+                      "dns-brute: 46 found",
+                      "certspotter: 99 found",
+                      "rapiddns: 26 found",
+                      "thc: 336 found",
+                      "tls-certs: 62 found",
+                      "permutations: 6 found"
                     ],
                     "pools": []
                   },

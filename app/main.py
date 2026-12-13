@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, Response, HTMLResponse
 from app.dns_lookup import get_dns_records
 from app.ssl_lookup import get_ssl_info
 from app.whois_lookup import get_whois
-from app.subdomains import get_subdomains, sources_enriching
+from app.subdomains import get_subdomains, sources_enriching, set_caller as _subs_set_caller
 from app.email_security import get_email_security
 from app import registration as _reg
 from app.cache import cached_call, get_cached, set_cached, get_client as get_redis
@@ -29,6 +29,23 @@ log = logging.getLogger("domain-intel")
 PROXY_SECRET = os.environ.get("RAPIDAPI_PROXY_SECRET", "")
 AUTH_BYPASS_PATHS = {"/health", "/docs", "/openapi.json", "/redoc", "/metrics", "/sitemap.xml", "/robots.txt", "/reports", "/demo-preview-rotation"}
 AUTH_BYPASS_PREFIXES = ("/demo/", "/demo-preview/", "/report/")
+
+_SUBS_BOT_UA = re.compile(
+    r"bot|crawl|spider|slurp|scrap|fetch|preview|monitor|checker|curl|wget|python|httpx|aiohttp|"
+    r"go-http|okhttp|java/|axios|node|undici|headless|phantom|selenium|playwright|puppeteer|"
+    r"libwww|httpclient|facebookexternalhit|bytespider|gptbot|claude|perplexity|ahrefs|semrush|"
+    r"petal|yandex|baidu|bing|google|applebot|duckduck|mj12|dotbot|dataforseo|lighthouse|pingdom|"
+    r"uptime", re.I)
+
+
+def _subs_caller_kind(request) -> str:
+    """human / bot by user agent, for subdomains.set_caller (allowance priority only; never
+    blocks). "api" is set in request_pipeline, only once the key check has passed."""
+    h = request.headers
+    ua = h.get("user-agent", "")
+    if ua.startswith("Mozilla/") and h.get("accept-language") and not _SUBS_BOT_UA.search(ua):
+        return "human"
+    return "bot"
 
 app = FastAPI(
     title="Domain Intelligence API",
@@ -61,6 +78,7 @@ async def request_pipeline(request: Request, call_next):
     INFLIGHT.inc()
     status = 500
     try:
+        _subs_set_caller(_subs_caller_kind(request))
         # Auth
         if path not in AUTH_BYPASS_PATHS and not any(path.startswith(p) for p in AUTH_BYPASS_PREFIXES) and PROXY_SECRET:
             incoming = request.headers.get("X-RapidAPI-Proxy-Secret", "")
@@ -72,6 +90,8 @@ async def request_pipeline(request: Request, call_next):
                 )
                 resp.headers["x-request-id"] = rid
                 return resp
+        if path not in AUTH_BYPASS_PATHS and not any(path.startswith(p) for p in AUTH_BYPASS_PREFIXES):
+            _subs_set_caller("api")      # past the key check (or no secret set: the operator's own API)
         response = await call_next(request)
         status = response.status_code
         response.headers["x-request-id"] = rid

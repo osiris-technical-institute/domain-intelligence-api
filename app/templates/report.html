@@ -506,7 +506,7 @@ echo $data["subdomains"]["count"];</pre>
   <div class="container">
     <span class="slabel">Reconnaissance</span>
     <h2 class="stitle">Subdomains discovered</h2>
-    <p class="ssub">Aggregated from 5 upstream sources in parallel &mdash; crt.sh, certspotter, hackertarget, AlienVault OTX, and VirusTotal &mdash; plus an always-on DNS bruteforce across a curated 773-word wordlist with automatic wildcard filtering.</p>
+    <p class="ssub">Found from passive DNS (THC, RapidDNS), certificate transparency logs when a Cert Spotter key is set, names found in earlier lookups and an always-on DNS brute force with wildcard filtering, then TLS certificate names and checked variations in the background. Every name is checked live now.</p>
     {% if data.subdomains.error %}
       <div class="error-card">Failed to enumerate subdomains: {{ data.subdomains.error }}</div>
     {% else %}
