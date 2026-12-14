@@ -14,6 +14,7 @@ from app.ssl_lookup import get_ssl_info
 from app.whois_lookup import get_whois
 from app.subdomains import get_subdomains, sources_enriching, set_caller as _subs_set_caller
 from app.email_security import get_email_security
+from app import networks as _nets  # R4 networks: who runs each address (local ip2asn data)
 from app import registration as _reg
 from app.cache import cached_call, get_cached, set_cached, get_client as get_redis
 from app.metrics import (
@@ -247,10 +248,10 @@ async def lookup(domain: str, wait: int = 0):
                 "dns": dns_t[1], "ssl": ssl_t[1], "whois": whois_t[1],
                 "subdomains": subs_t[1], "email_security": email_t[1],
             },
-            "dns": dns_t[0],
+            "dns": _nets.annotate_dns(dns_t[0]),
             "ssl": ssl_t[0],
             "whois": whois_t[0],
-            "subdomains": subs_t[0],
+            "subdomains": _nets.annotate_subdomains(subs_t[0]),
             "email_security": email_t[0],
         }
     )
@@ -264,7 +265,7 @@ async def dns_only(domain: str):
         extra = await _reg_fields(d, dns_val=val)
         if extra:
             return {**val, **extra}
-    return val
+    return _nets.annotate_dns(val)
 
 
 @app.get("/domain/{domain}/ssl")
@@ -288,6 +289,8 @@ async def ssl_only(domain: str):
 async def whois_only(domain: str):
     d = _validate(domain)
     val, _ = await _cached("whois", d, lambda: with_timeout("whois", lambda: get_whois(d)))
+    if isinstance(val, dict) and _reg.registrable(d) != d:
+        return {**val, **_reg.notes(d, None, val)}
     if isinstance(val, dict) and ("error" in val or not (val.get("registrar") or val.get("created"))):
         extra = await _reg_fields(d, whois_val=val)
         if extra:
@@ -326,7 +329,7 @@ async def subs_only(domain: str, wait: int = 0):
     if extra:
         return {**_reg.skipped_subdomains(), **extra}
     val, _ = await _subdomains_value(d, bool(wait))
-    return val
+    return _nets.annotate_subdomains(val)
 
 
 @app.get("/domain/{domain}/email-security")
@@ -403,10 +406,10 @@ async def demo_lookup(domain: str, request: Request):
             "requests_remaining": max(0, DEMO_DAILY_LIMIT - count),
             "note": "Public demo. Subscribe on RapidAPI for more free usage.",
         },
-        "dns": dns_t[0],
+        "dns": _nets.annotate_dns(dns_t[0]),
         "ssl": ssl_t[0],
         "whois": whois_t[0],
-        "subdomains": subs_t[0],
+        "subdomains": _nets.annotate_subdomains(subs_t[0]),
         "email_security": email_t[0],
     }
 
@@ -434,10 +437,10 @@ async def demo_preview(domain: str):
         "domain": d,
         "preview": True,
         "note": "Cached preview \u2014 try the demo above for any domain.",
-        "dns": dns,
+        "dns": _nets.annotate_dns(dns),
         "ssl": ssl_,
         "whois": whois_,
-        "subdomains": subs,
+        "subdomains": _nets.annotate_subdomains(subs),
         "email_security": email,
     }
 

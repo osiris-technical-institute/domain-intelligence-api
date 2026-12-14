@@ -13,12 +13,22 @@ p= means the key was revoked (RFC 6376 3.6.1); those selectors are listed in
 the note instead. Some zones publish a wildcard at *._domainkey that answers
 every selector with the same record, so we also probe random selector names and
 ignore answers that match the wildcard.
+
+DMARC (R4): `policy` is the policy that applies to the name. A hostname with no DMARC record of
+its own is covered by its registered domain's record (RFC 7489 6.6.3: the organizational domain;
+its sp= if set, otherwise p=), so aws.amazon.com takes amazon.com's policy. `present` and
+`records` still describe only the name itself; `inherited_from` and `inherited_records` say
+where an inherited policy comes from.
 """
 import asyncio
 import secrets
 
 import dns.asyncresolver
 import dns.exception
+
+from app.registration import registrable
+
+DMARC_POLICIES = ("none", "quarantine", "reject")
 
 # Common DKIM selectors used by major mail providers. Order matters slightly:
 # the most-used selectors (google, selector1) come first so partial timeouts
@@ -119,26 +129,67 @@ def _dkim_result(answers: dict, wildcard: set) -> dict:
     return {"found": found, "records": records, "note": note}
 
 
+def _dmarc_tag(record: str, tag: str):
+    """Value of one tag in a DMARC record, lowercased, or None."""
+    for part in record.split(";"):
+        name, sep, value = part.partition("=")
+        if sep and name.strip().lower() == tag:
+            return value.strip().lower() or None
+    return None
+
+
+def _policy(records: list, subdomain: bool = False):
+    """The policy a single valid DMARC record sets: p=, or for a subdomain inheriting from its
+    registered domain sp= when it's valid (RFC 7489 6.3). None when there is no record, more
+    than one (invalid), or no valid p=."""
+    if len(records) != 1:
+        return None
+    p = _dmarc_tag(records[0], "p")
+    p = p if p in DMARC_POLICIES else None
+    if subdomain:
+        sp = _dmarc_tag(records[0], "sp")
+        if sp in DMARC_POLICIES:
+            return sp
+    return p
+
+
+def _is_dmarc(t: str) -> bool:
+    # Same test as before R4, so `present` and `records` (which the monitor compares) don't change.
+    return t.lower().startswith("v=dmarc1")
+
+
 async def get_email_security(domain: str) -> dict:
     resolver = dns.asyncresolver.Resolver()
     resolver.timeout = 2.0
     resolver.lifetime = 3.0
 
     # SPF + DMARC + DKIM (plus the wildcard probes) all run in parallel for minimum latency.
+    # For a hostname, the registered domain's DMARC record is fetched alongside (R4).
+    parent = registrable(domain)
+    parent = parent if parent and parent != domain else None
     probes = [f"{secrets.token_hex(8)}-wildcardprobe" for _ in range(WILDCARD_PROBES)]
     selectors = COMMON_SELECTORS + probes
     spf_task = _txt(resolver, domain)
     dmarc_task = _txt(resolver, f"_dmarc.{domain}")
+    parent_task = _txt(resolver, f"_dmarc.{parent}") if parent else asyncio.sleep(0, result=[])
     dkim_tasks = [_txt(resolver, f"{sel}._domainkey.{domain}") for sel in selectors]
 
-    results = await asyncio.gather(spf_task, dmarc_task, *dkim_tasks, return_exceptions=True)
+    results = await asyncio.gather(spf_task, dmarc_task, parent_task, *dkim_tasks, return_exceptions=True)
     # Defensive: if any task raised, treat as empty
     results = [r if isinstance(r, list) else [] for r in results]
-    spf_records, dmarc_records = results[0], results[1]
-    dkim_answers = dict(zip(selectors, results[2:]))
+    spf_records, dmarc_records, parent_records = results[0], results[1], results[2]
+    dkim_answers = dict(zip(selectors, results[3:]))
 
     spf = [t for t in spf_records if t.lower().startswith("v=spf1")]
-    dmarc_rec = [t for t in dmarc_records if t.lower().startswith("v=dmarc1")]
+    dmarc_rec = [t for t in dmarc_records if _is_dmarc(t)]
+
+    dmarc = {"present": bool(dmarc_rec), "records": dmarc_rec, "policy": _policy(dmarc_rec),
+             "inherited_from": None}
+    if not dmarc_rec and parent:
+        parent_rec = [t for t in parent_records if _is_dmarc(t)]
+        if parent_rec:
+            dmarc.update(policy=_policy(parent_rec, subdomain=True), inherited_from=parent,
+                         inherited_records=parent_rec)
 
     wildcard = set()
     for p in probes:
@@ -146,6 +197,6 @@ async def get_email_security(domain: str) -> dict:
 
     return {
         "spf": {"present": bool(spf), "records": spf},
-        "dmarc": {"present": bool(dmarc_rec), "records": dmarc_rec},
+        "dmarc": dmarc,
         "dkim": _dkim_result(dkim_answers, wildcard),
     }

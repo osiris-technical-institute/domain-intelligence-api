@@ -1,6 +1,6 @@
 # OTI Labs Domain Intelligence
 
-Look up any domain from Claude: who registered it and when (WHOIS/RDAP), its DNS records, the SSL certificate it serves right now, its live subdomains with their IP addresses, and its email authentication (SPF, DKIM, DMARC). Three skills turn those lookups into finished checks.
+Look up any domain from Claude: who registered it and when (WHOIS/RDAP), its DNS records and the networks behind them, the SSL certificate it serves right now, its live subdomains with their IP addresses, and its email authentication (SPF, DKIM, DMARC). Three skills turn those lookups into finished checks.
 
 ## Skills
 
@@ -19,11 +19,11 @@ The plugin connects Claude to one hosted MCP server, `https://oti-labs.com/mcp`.
 | Tool | Returns |
 |---|---|
 | `domain_lookup` | Everything below in one call, plus whether the domain is registered |
-| `whois_lookup` | Registrar, created, updated and expiry dates, nameservers, status (RDAP, with port-43 WHOIS fallback) |
-| `dns_records` | A, AAAA, MX, TXT, NS, CAA and SOA records |
+| `whois_lookup` | Registrar, created, updated and expiry dates, nameservers, status (RDAP, with port-43 WHOIS fallback). A hostname gets its registered domain's record |
+| `dns_records` | A, AAAA, MX, TXT, NS, CAA and SOA records, and the network behind each address |
 | `ssl_certificate` | The live certificate: issuer, validity dates, days until expiry, SANs |
-| `subdomains` | Live hosts with their IPs, plus names seen in certificate logs and passive DNS |
-| `email_security` | SPF and DMARC records, and DKIM keys on about 29 common selectors |
+| `subdomains` | Live hosts with their IPs and networks, plus names seen in certificate logs and passive DNS |
+| `email_security` | SPF and DMARC records with the policy that applies (a hostname inherits its registered domain's), and DKIM keys on about 29 common selectors |
 | `check_usage` | How many free lookups are left this month, or a key's balance (uses no lookup) |
 
 ## Limits and keys
@@ -37,7 +37,7 @@ Have a RapidAPI key for the [Domain Intelligence API](https://rapidapi.com/osiri
 ## What the plugin sends, and where
 
 - Each tool call sends the domain you asked about (and your OTI Labs key, if you set one) to `https://oti-labs.com/mcp`, run by OTI Labs. The key only goes to OTI Labs. Nothing runs on your computer, and the plugin has no hooks or scripts.
-- To answer, the server queries public sources about that domain: RDAP and WHOIS servers, DNS servers (our own resolver asks the domain's DNS servers directly, with public resolvers as a fallback), certificate transparency logs, passive DNS services, and the domain's own web server (a TLS handshake on port 443 to read its certificate).
+- To answer, the server queries public sources about that domain: RDAP and WHOIS servers, DNS servers (our own resolver asks the domain's DNS servers directly, with public resolvers as a fallback), certificate transparency logs, passive DNS services, and the domain's own web server (a TLS handshake on port 443 to read its certificate). Network names come from a public table kept on the server, so they need no outside call.
 - The server never receives your conversation, files or chat history. See the [privacy policy](https://oti-labs.com/privacy) and [terms](https://oti-labs.com/terms).
 
 ## Source and support

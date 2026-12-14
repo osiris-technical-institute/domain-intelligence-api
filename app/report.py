@@ -17,6 +17,7 @@ from app.whois_lookup import get_whois
 from app.subdomains import get_subdomains
 from app.email_security import get_email_security
 from app import registration as _reg
+from app import networks as _nets
 from app.cache import cached_call, get_client as get_redis
 from app.timeouts import with_timeout
 from app.seed_domains import SITEMAP_DOMAINS
@@ -80,10 +81,10 @@ async def _gather_data(domain: str) -> dict:
     )
     return {
         "registered": _reg.status(domain, dns_t, whois_t),
-        "dns": dns_t,
+        "dns": _nets.annotate_dns(dns_t),          # R4: who runs each address
         "ssl": ssl_t,
         "whois": whois_t,
-        "subdomains": subs_t,
+        "subdomains": _nets.annotate_subdomains(subs_t),
         "email_security": email_t,
     }
 
@@ -94,7 +95,7 @@ def _compute_stats(data: dict) -> dict:
     dns_types = 0
     dns_v = data.get("dns", {})
     if isinstance(dns_v, dict) and "error" not in dns_v:
-        dns_types = sum(1 for v in dns_v.values() if v)
+        dns_types = sum(1 for t in _reg.DNS_TYPES if dns_v.get(t))
 
     # SSL days remaining + status class
     ssl_days = None
@@ -122,7 +123,8 @@ def _compute_stats(data: dict) -> dict:
     if isinstance(es_v, dict) and "error" not in es_v:
         if (es_v.get("spf") or {}).get("present"):
             email_present.append("SPF")
-        if (es_v.get("dmarc") or {}).get("present"):
+        dm = es_v.get("dmarc") or {}
+        if dm.get("present") or dm.get("inherited_from"):   # R4: a hostname covered by its domain's policy
             email_present.append("DMARC")
         if (es_v.get("dkim") or {}).get("found"):
             email_present.append("DKIM")

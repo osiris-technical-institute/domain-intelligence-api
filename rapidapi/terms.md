@@ -25,7 +25,7 @@ You must not use the Service to:
 - Process personal data in violation of applicable privacy law (GDPR, CCPA, etc.)
 
 ## 4. Data Sources and Accuracy
-All data comes from public sources: DNS resolvers; RDAP (rdap.org, the IANA bootstrap and registry servers) with port-43 WHOIS as a fallback; passive DNS and Certificate Transparency sources and DNS brute force for subdomains, with a check of which hosts resolve now (live) and which were only seen before (historical); and live TLS handshakes with the queried host and its live subdomains. Sources can be incomplete, out of date or temporarily unavailable, and we make no warranty as to accuracy, completeness or timeliness.
+All data comes from public sources: DNS resolvers; RDAP (rdap.org, the IANA bootstrap and registry servers) with port-43 WHOIS as a fallback; passive DNS and Certificate Transparency sources and DNS brute force for subdomains, with a check of which hosts resolve now (live) and which were only seen before (historical); live TLS handshakes with the queried host and its live subdomains; and, for the network behind each address, iptoasn.com's public IP-to-ASN table, kept on our server. Sources can be incomplete, out of date or temporarily unavailable, and we make no warranty as to accuracy, completeness or timeliness.
 
 Results are cached for between 5 minutes and 24 hours depending on the data: DNS 5 minutes, WHOIS and email security 1 hour, SSL 6 hours, subdomains 24 hours.
 

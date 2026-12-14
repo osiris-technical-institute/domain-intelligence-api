@@ -5,7 +5,7 @@ description: Audit a domain's email authentication (SPF, DKIM, DMARC) and mail s
 
 # Email-security audit
 
-Use `email_security` and `dns_records` for the domain. Both take a bare domain such as `example.com`; the DMARC record comes from `email_security`, so don't look up `_dmarc.` names directly.
+Use `email_security` and `dns_records` for the domain. Both take a domain such as `example.com` or a hostname such as `mail.example.com`; the DMARC record comes from `email_security`, so don't look up `_dmarc.` names directly.
 
 If the result has `registered: false`, the domain isn't registered: there is nothing to audit, and anyone could register it and set up mail as it. Say so and stop.
 
@@ -23,9 +23,11 @@ If the result has `registered: false`, the domain isn't registered: there is not
 - `ptr` is deprecated; recommend removing it.
 - Map each `include:` to the service it belongs to (for example `_spf.google.com` → Google Workspace, `spf.protection.outlook.com` → Microsoft 365, `sendgrid.net` → SendGrid, `mailgun.org` → Mailgun, `amazonses.com` → Amazon SES, `servers.mcsv.net` → Mailchimp) and ask the user whether each is still in use. Stale includes widen who can send as them.
 
-## 3. DMARC (`email_security.dmarc.records`)
+## 3. DMARC (`email_security.dmarc`)
 
-- **Missing:** receivers apply their own rules, and the owner gets no reports.
+- `policy` is the policy that applies: `none`, `quarantine` or `reject`, or null when there is no usable record. `records` holds the raw record.
+- **Inherited (hostnames):** a hostname with no DMARC record of its own is covered by its registered domain's record (RFC 7489: its `sp` policy if set, otherwise `p`). Then `present` is false, `inherited_from` names that domain and `inherited_records` holds its record. That is covered, not missing. To change it, edit the registered domain's record (`_dmarc.example.com` for `mail.example.com`), or publish a record for the hostname itself. SPF is never inherited: every name that sends mail needs its own SPF record.
+- **Missing** (`present` false and no `inherited_from`): receivers apply their own rules, and the owner gets no reports.
 - More than one DMARC record is invalid.
 - Read the tags: `p` (policy: `none`, `quarantine`, `reject`), `sp` (policy for subdomains, defaults to `p`), `pct` (share of mail the policy applies to, default 100), `rua` (where aggregate reports go), `ruf`, `adkim` and `aspf` (alignment, `r` relaxed by default or `s` strict).
 - `p=none` only monitors; it gives no protection against spoofing. The usual path is `p=none` with `rua` → review reports until every real sender passes → `p=quarantine` → `p=reject`.
