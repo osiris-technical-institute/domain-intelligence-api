@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Domain Intelligence API",
-    "version": "0.8.0",
-    "description": "WHOIS/RDAP, DNS, SSL/TLS, subdomains and email security (SPF, DMARC, DKIM) for any domain, in one REST call. /lookup/{domain} runs all five lookups in parallel; each section is also its own endpoint. If one section fails it is returned as an object with an `error` field and the rest of the response is unaffected. Successful results are cached per section: DNS 5 min, WHOIS 1 h, SSL 6 h, subdomains 24 h, email security 1 h. Source code (MIT): https://github.com/osiris-technical-institute/domain-intelligence-api",
+    "version": "0.9.0",
+    "description": "WHOIS/RDAP, DNS, SSL/TLS, subdomains and email security (SPF, DMARC, DKIM) for any domain, in one REST call. /lookup/{domain} runs all five lookups in parallel; each section is also its own endpoint. If one section fails it is returned as an object with an `error` field and the rest of the response is unaffected. Successful results are cached per section: DNS 5 min, WHOIS 1 h, SSL 6 h, subdomains 24 h, email security 1 h. Hostnames: a name below a registered domain (such as mail.example.com) has no registration of its own, so its WHOIS section is the registered domain's record (`registered_domain` names it), and if it has no DMARC record of its own it is covered by the registered domain's policy (`dmarc.inherited_from`, RFC 7489). Networks: A/AAAA addresses (`dns.networks`) and live subdomain hosts carry the network that announces them (ASN and organisation, from iptoasn.com data): the hosting, cloud or CDN operator, not a location. Source code (MIT): https://github.com/osiris-technical-institute/domain-intelligence-api",
     "x-rapidapi-category": "Cybersecurity",
     "contact": {
       "name": "OTI Labs support",
@@ -136,7 +136,19 @@
                     ],
                     "SOA": [
                       "ns-1882.awsdns-43.co.uk. awsdns-hostmaster.amazon.com. 1 900 900 1209600 3600"
-                    ]
+                    ],
+                    "networks": {
+                      "198.137.150.231": {
+                        "asn": 16509,
+                        "as_name": "AMAZON-02",
+                        "network": "Amazon.com, Inc."
+                      },
+                      "198.202.176.231": {
+                        "asn": 16509,
+                        "as_name": "AMAZON-02",
+                        "network": "Amazon.com, Inc."
+                      }
+                    }
                   },
                   "ssl": {
                     "issuer": "CN=DigiCert G5 TLS ECC SHA384 2021 CA1,O=DigiCert\\, Inc.,C=US",
@@ -187,15 +199,24 @@
                     "live": [
                       {
                         "host": "58.email.stripe.com",
-                        "ip": "13.249.30.129"
+                        "ip": "13.249.30.129",
+                        "asn": 16509,
+                        "as_name": "AMAZON-02",
+                        "network": "Amazon.com, Inc."
                       },
                       {
                         "host": "59.email.stripe.com",
-                        "ip": "3.170.19.129"
+                        "ip": "3.170.19.129",
+                        "asn": 16509,
+                        "as_name": "AMAZON-02",
+                        "network": "Amazon.com, Inc."
                       },
                       {
                         "host": "access.stripe.com",
-                        "ip": "198.137.150.111"
+                        "ip": "198.137.150.111",
+                        "asn": 16509,
+                        "as_name": "AMAZON-02",
+                        "network": "Amazon.com, Inc."
                       }
                     ],
                     "sources_used": [
@@ -220,7 +241,9 @@
                       "present": true,
                       "records": [
                         "v=DMARC1; p=reject; pct=100; fo=1; rua=mailto:dmarc-reports@stripe.com; ruf=mailto:dmarc-forensics@stripe.com;"
-                      ]
+                      ],
+                      "policy": "reject",
+                      "inherited_from": null
                     },
                     "dkim": {
                       "found": [
@@ -275,7 +298,7 @@
     "/domain/{domain}/whois": {
       "get": {
         "summary": "WHOIS / RDAP registration data",
-        "description": "Tries rdap.org, then the IANA RDAP bootstrap and the TLD's RDAP server, then 22 fixed RDAP servers, then port-43 WHOIS (61 TLD-specific servers, many ccTLDs without RDAP, IANA referral for unmapped TLDs). `_source` names the tier that answered. Registrant contact details are not returned; some registries (.uk, .nl) redact most fields by policy. Cached 1 h.",
+        "description": "Tries rdap.org, then the IANA RDAP bootstrap and the TLD's RDAP server, then 22 fixed RDAP servers, then port-43 WHOIS (61 TLD-specific servers, many ccTLDs without RDAP, IANA referral for unmapped TLDs). `_source` names the tier that answered. Registrant contact details are not returned; some registries (.uk, .nl) redact most fields by policy. For a hostname below a registered domain (mail.example.com) the record is the registered domain's, with `registered_domain` and a `note` saying so. Cached 1 h.",
         "operationId": "whois",
         "tags": [
           "WHOIS"
@@ -352,7 +375,7 @@
     "/domain/{domain}/dns": {
       "get": {
         "summary": "DNS records",
-        "description": "A, AAAA, MX, TXT, NS, CAA and SOA, resolved in parallel (3 s per record type). Each type is an array of strings, empty when the domain has none. CNAME and PTR are not returned. Cached 5 min.",
+        "description": "A, AAAA, MX, TXT, NS, CAA and SOA, resolved in parallel (3 s per record type). Each type is an array of strings, empty when the domain has none. CNAME and PTR are not returned. `networks` maps each A and AAAA address to the network that announces it (ASN, AS name, organisation). Cached 5 min.",
         "operationId": "dns",
         "tags": [
           "DNS"
@@ -412,7 +435,19 @@
                   ],
                   "SOA": [
                     "ns-1882.awsdns-43.co.uk. awsdns-hostmaster.amazon.com. 1 900 900 1209600 3600"
-                  ]
+                  ],
+                  "networks": {
+                    "198.137.150.231": {
+                      "asn": 16509,
+                      "as_name": "AMAZON-02",
+                      "network": "Amazon.com, Inc."
+                    },
+                    "198.202.176.231": {
+                      "asn": 16509,
+                      "as_name": "AMAZON-02",
+                      "network": "Amazon.com, Inc."
+                    }
+                  }
                 }
               }
             }
@@ -503,7 +538,7 @@
     "/domain/{domain}/subdomains": {
       "get": {
         "summary": "Subdomain enumeration",
-        "description": "Sources run concurrently: THC and RapidDNS (passive DNS), Cert Spotter (certificate transparency logs), names this server found for the domain before, and DNS brute-force (773 base words plus learned words). In the background: names from live hosts' TLS certificates and checked variations. Wildcard DNS is detected and brute-force is skipped on wildcard zones. By default the response returns after about 3 s and slow sources finish in the background, filling the cache; `wait=1` waits for every source. Every name is resolved again: `live` lists names that resolve now with their IP or CNAME target, ordered first in `subdomains`. Large shared-infrastructure subtrees are collapsed into `pools`. Up to 2,000 names per response; `count` is the full total. Cached 24 h.",
+        "description": "Sources run concurrently: THC and RapidDNS (passive DNS), Cert Spotter (certificate transparency logs), names this server found for the domain before, and DNS brute-force (773 base words plus learned words). In the background: names from live hosts' TLS certificates and checked variations. Wildcard DNS is detected and brute-force is skipped on wildcard zones. By default the response returns after about 3 s and slow sources finish in the background, filling the cache; `wait=1` waits for every source. Every name is resolved again: `live` lists names that resolve now with their IP or CNAME target and the network behind the IP, ordered first in `subdomains`. Large shared-infrastructure subtrees are collapsed into `pools`. Up to 2,000 names per response; `count` is the full total. Cached 24 h.",
         "operationId": "subdomains",
         "tags": [
           "Subdomains"
@@ -562,15 +597,24 @@
                   "live": [
                     {
                       "host": "58.email.stripe.com",
-                      "ip": "13.249.30.129"
+                      "ip": "13.249.30.129",
+                      "asn": 16509,
+                      "as_name": "AMAZON-02",
+                      "network": "Amazon.com, Inc."
                     },
                     {
                       "host": "59.email.stripe.com",
-                      "ip": "3.170.19.129"
+                      "ip": "3.170.19.129",
+                      "asn": 16509,
+                      "as_name": "AMAZON-02",
+                      "network": "Amazon.com, Inc."
                     },
                     {
                       "host": "access.stripe.com",
-                      "ip": "198.137.150.111"
+                      "ip": "198.137.150.111",
+                      "asn": 16509,
+                      "as_name": "AMAZON-02",
+                      "network": "Amazon.com, Inc."
                     }
                   ],
                   "sources_used": [
@@ -616,7 +660,7 @@
     "/domain/{domain}/email-security": {
       "get": {
         "summary": "Email security (SPF, DMARC, DKIM)",
-        "description": "SPF from the domain's TXT records, DMARC from _dmarc.{domain}, and DKIM keys found by probing 29 common selectors (Google Workspace, Microsoft 365, Mailchimp, SendGrid, Postmark, Mandrill, Klaviyo, Mailgun and generic names). Records are returned raw, not parsed. Custom or hash-based DKIM selectors can't be discovered. BIMI, MTA-STS and blocklist checks are not included. Cached 1 h.",
+        "description": "SPF from the domain's TXT records, DMARC from _dmarc.{domain} (for a hostname without its own record, the registered domain's record applies: `dmarc.inherited_from`), and DKIM keys found by probing 29 common selectors (Google Workspace, Microsoft 365, Mailchimp, SendGrid, Postmark, Mandrill, Klaviyo, Mailgun and generic names). Records are returned raw; `dmarc.policy` is the policy that applies. Custom or hash-based DKIM selectors can't be discovered. BIMI, MTA-STS and blocklist checks are not included. Cached 1 h.",
         "operationId": "email_security",
         "tags": [
           "Email Security"
@@ -659,7 +703,9 @@
                     "present": true,
                     "records": [
                       "v=DMARC1; p=reject; pct=100; fo=1; rua=mailto:dmarc-reports@stripe.com; ruf=mailto:dmarc-forensics@stripe.com;"
-                    ]
+                    ],
+                    "policy": "reject",
+                    "inherited_from": null
                   },
                   "dkim": {
                     "found": [
@@ -764,7 +810,19 @@
                     ],
                     "SOA": [
                       "ns-1882.awsdns-43.co.uk. awsdns-hostmaster.amazon.com. 1 900 900 1209600 3600"
-                    ]
+                    ],
+                    "networks": {
+                      "198.137.150.231": {
+                        "asn": 16509,
+                        "as_name": "AMAZON-02",
+                        "network": "Amazon.com, Inc."
+                      },
+                      "198.202.176.231": {
+                        "asn": 16509,
+                        "as_name": "AMAZON-02",
+                        "network": "Amazon.com, Inc."
+                      }
+                    }
                   },
                   "ssl": {
                     "issuer": "CN=DigiCert G5 TLS ECC SHA384 2021 CA1,O=DigiCert\\, Inc.,C=US",
@@ -815,15 +873,24 @@
                     "live": [
                       {
                         "host": "58.email.stripe.com",
-                        "ip": "13.249.30.129"
+                        "ip": "13.249.30.129",
+                        "asn": 16509,
+                        "as_name": "AMAZON-02",
+                        "network": "Amazon.com, Inc."
                       },
                       {
                         "host": "59.email.stripe.com",
-                        "ip": "3.170.19.129"
+                        "ip": "3.170.19.129",
+                        "asn": 16509,
+                        "as_name": "AMAZON-02",
+                        "network": "Amazon.com, Inc."
                       },
                       {
                         "host": "access.stripe.com",
-                        "ip": "198.137.150.111"
+                        "ip": "198.137.150.111",
+                        "asn": 16509,
+                        "as_name": "AMAZON-02",
+                        "network": "Amazon.com, Inc."
                       }
                     ],
                     "sources_used": [
@@ -848,7 +915,9 @@
                       "present": true,
                       "records": [
                         "v=DMARC1; p=reject; pct=100; fo=1; rua=mailto:dmarc-reports@stripe.com; ruf=mailto:dmarc-forensics@stripe.com;"
-                      ]
+                      ],
+                      "policy": "reject",
+                      "inherited_from": null
                     },
                     "dkim": {
                       "found": [
@@ -979,11 +1048,11 @@
               "boolean",
               "null"
             ],
-            "description": "false: the registry has no record of the domain and it has no DNS records (the subdomain search is skipped). true: WHOIS or DNS shows it exists. null: can't be told (rate-limited or silent registry, or a hostname below a registered domain)."
+            "description": "false: the registry has no record of the domain and it has no DNS records (the subdomain search is skipped). true: WHOIS or DNS shows it exists. null: can't be told (rate-limited or silent registry, or a hostname below a registered domain, which has no registration of its own)."
           },
           "note": {
             "type": "string",
-            "description": "Present when registered is false, saying the domain isn't registered, or when a hostname's WHOIS lookup fails, naming the registrable domain to look up instead."
+            "description": "Present when registered is false, saying the domain isn't registered, or for a hostname below a registered domain, naming that domain."
           },
           "elapsed_ms": {
             "type": "integer",
@@ -1129,7 +1198,11 @@
           },
           "note": {
             "type": "string",
-            "description": "Only present when the domain isn't registered, saying so, or for a hostname below a registered domain, naming the domain to look up instead."
+            "description": "Present when the domain isn't registered, saying so, or for a hostname below a registered domain, saying the record is that domain's."
+          },
+          "registered_domain": {
+            "type": "string",
+            "description": "Only present for a hostname below a registered domain (e.g. mail.example.com): the registered domain this record belongs to. Hostnames have no registration of their own."
           }
         }
       },
@@ -1188,6 +1261,13 @@
           "note": {
             "type": "string",
             "description": "Only present when the domain isn't registered, saying so."
+          },
+          "networks": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Network"
+            },
+            "description": "For each A and AAAA address, the network that announces it: the hosting, cloud or CDN operator (not always the domain's owner), not a location. Addresses that aren't announced on the internet are left out. Absent when the server has no network data."
           }
         }
       },
@@ -1313,6 +1393,27 @@
           "ip": {
             "type": "string",
             "description": "IP address or CNAME target"
+          },
+          "asn": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Autonomous system number; null when `ip` is a CNAME target or isn't announced."
+          },
+          "as_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short AS name; null when `ip` is a CNAME target or isn't announced."
+          },
+          "network": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Organisation that announces the address; null when `ip` is a CNAME target or isn't announced."
           }
         }
       },
@@ -1349,13 +1450,41 @@
             "type": "object",
             "properties": {
               "present": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "True when the name has a DMARC record of its own."
               },
               "records": {
                 "type": "array",
                 "items": {
                   "type": "string"
                 }
+              },
+              "policy": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "none",
+                  "quarantine",
+                  "reject",
+                  null
+                ],
+                "description": "The policy that applies: p= of its own record, or for a hostname without one, the registered domain's sp= (if valid) or p=. Null when there is no usable record."
+              },
+              "inherited_from": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For a hostname with no DMARC record of its own: the registered domain whose record applies (RFC 7489 organizational-domain fallback). Null otherwise."
+              },
+              "inherited_records": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Only present when `inherited_from` is set: that domain's DMARC record."
               }
             }
           },
@@ -1589,6 +1718,24 @@
           },
           "type": {
             "type": "string"
+          }
+        }
+      },
+      "Network": {
+        "type": "object",
+        "description": "The network (autonomous system) that announces an address.",
+        "properties": {
+          "asn": {
+            "type": "integer",
+            "description": "Autonomous system number, e.g. 13335"
+          },
+          "as_name": {
+            "type": "string",
+            "description": "Short AS name, e.g. CLOUDFLARENET"
+          },
+          "network": {
+            "type": "string",
+            "description": "Organisation, e.g. Cloudflare, Inc."
           }
         }
       }

@@ -16,11 +16,11 @@ An [MCP](https://modelcontextprotocol.io) server that gives AI agents and assist
 | Tool | What it returns |
 |---|---|
 | `domain_lookup` | Everything below in one call. Big subdomain lists are trimmed (`subdomain_limit`, default 50). |
-| `whois_lookup` | Registrar, created/updated/expiry dates, nameservers, status. RDAP first, port-43 WHOIS fallback. |
-| `dns_records` | A, AAAA, MX, TXT, NS, CAA and SOA records. |
+| `whois_lookup` | Registrar, created/updated/expiry dates, nameservers, status. RDAP first, port-43 WHOIS fallback. A hostname such as `mail.example.com` gets its registered domain's record. |
+| `dns_records` | A, AAAA, MX, TXT, NS, CAA and SOA records, and the network (ASN and organisation) behind each address. |
 | `ssl_certificate` | Live TLS handshake: issuer, validity dates, `days_until_expiry`, SANs, signature algorithm. |
-| `subdomains` | Live hosts with IPs, all names found (live first), collapsed infrastructure pools. `wait=true` waits for every source. |
-| `email_security` | SPF, DMARC, and DKIM keys from ~29 common selectors. |
+| `subdomains` | Live hosts with IPs and networks, all names found (live first), collapsed infrastructure pools. `wait=true` waits for every source. |
+| `email_security` | SPF, DMARC (with the policy that applies, including one a hostname inherits from its registered domain), and DKIM keys from ~29 common selectors. |
 | `check_usage` | Lookups left and when they reset: the keyless allowance for your IP (or your app's shared pool), or the free calls and credits on your OTI Labs key. Doesn't use a lookup. |
 
 All tools are read-only. If a domain isn't registered, every lookup tool says so: the result has `registered: false` and a `note`.
@@ -94,6 +94,7 @@ claude mcp add --transport http domain-intelligence https://oti-labs.com/mcp
 - "How old is example.com and who is the registrar?"
 - "Is this domain suspicious? Check its age, SSL issuer and SPF/DMARC."
 - "List the live subdomains of example.com with their IPs."
+- "Who hosts the addresses behind mail.example.com, and is it covered by DMARC?"
 - "When do the SSL certificates for these 10 domains expire?"
 
 ## Self-hosting

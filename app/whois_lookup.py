@@ -19,6 +19,8 @@ from typing import Optional
 
 import httpx
 
+from app.registration import registrable
+
 log = logging.getLogger("domain-intel.whois")
 
 RDAP_ORG_TIMEOUT     = 4.0
@@ -418,6 +420,19 @@ async def _try_direct_rdap(client: httpx.AsyncClient, base_url: str, domain: str
 
 
 async def get_whois(domain: str) -> dict:
+    """WHOIS/RDAP data for *domain*. A hostname below a registered domain (mcmap.chase.com) has no
+    registration of its own, so the registered domain (chase.com) is looked up instead and the
+    result carries `registered_domain`. Registries only hold registered domains, so asking them
+    about the hostname would only fail (R4)."""
+    domain = domain.strip().lower().rstrip(".")
+    parent = registrable(domain)
+    if parent and parent != domain:
+        out = await _whois_exact(parent)
+        return {**out, "registered_domain": parent}
+    return await _whois_exact(domain)
+
+
+async def _whois_exact(domain: str) -> dict:
     """Return WHOIS/RDAP data for *domain* using a 4-tier fallback chain.
 
     Tiers:

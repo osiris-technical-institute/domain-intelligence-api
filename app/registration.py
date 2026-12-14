@@ -5,11 +5,18 @@ RDAP 404 or a port-43 "no match", with no rate limit or timeout in the way) AND 
 no DNS records of any kind. Says True when WHOIS returned a record or the name has DNS.
 Everything else is None (unknown): rate-limited or silent registries, and hostnames below a
 registrable domain (typo.stripe.com), which can't be "unregistered" on their own.
+
+registrable() also decides which domain a hostname's WHOIS data and inherited DMARC policy come
+from (R4). It uses the ICANN section of the Public Suffix List when the file is on the system
+(/usr/share/publicsuffix/public_suffix_list.dat, Debian/Ubuntu package "publicsuffix", or the path
+in PSL_FILE), and the short list below otherwise.
 """
+import os
 import re
 
-# Two-part public suffixes (not the full Public Suffix List). A name under a suffix that
-# isn't listed simply gets no verdict, so a gap here can never produce a false "not registered".
+# Two-part public suffixes, the fallback when the Public Suffix List file isn't available. A name
+# under a suffix that isn't listed simply gets no verdict, so a gap here can never produce a false
+# "not registered".
 MULTI_SUFFIXES = {
     "co.uk", "org.uk", "me.uk", "ltd.uk", "plc.uk", "ac.uk", "gov.uk", "net.uk", "sch.uk",
     "com.au", "net.au", "org.au", "edu.au", "gov.au", "asn.au", "id.au",
@@ -36,8 +43,72 @@ _NEUTRAL = re.compile(r"^rdap\.org:|tld not in registry|no hardcoded entry|rdap\
 _FREE = {"free", "available", "not registered", "no match"}
 
 
+_PSL_PATHS = (os.environ.get("PSL_FILE"), "/usr/share/publicsuffix/public_suffix_list.dat")
+_psl = None   # (normal, wildcard, exception) rule sets; False when no list could be read
+
+
+def _load_psl():
+    """Read the ICANN section of the Public Suffix List once (private suffixes such as github.io
+    are left out: the registry for them is the ICANN one, here .io)."""
+    global _psl
+    if _psl is not None:
+        return _psl
+    for path in _PSL_PATHS:
+        if not path:
+            continue
+        try:
+            normal, wild, exc = set(), set(), set()
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line.startswith("// ===END ICANN DOMAINS==="):
+                        break
+                    if not line or line.startswith("//"):
+                        continue
+                    rule = line.split()[0].lower()
+                    target = normal
+                    if rule.startswith("!"):
+                        target, rule = exc, rule[1:]
+                    elif rule.startswith("*."):
+                        target, rule = wild, rule[2:]
+                    if not rule.isascii():
+                        try:
+                            rule = rule.encode("idna").decode("ascii")
+                        except Exception:
+                            continue
+                    target.add(rule)
+            if len(normal) > 1000:
+                _psl = (normal, wild, exc)
+                return _psl
+        except OSError:
+            continue
+    _psl = False
+    return _psl
+
+
+def _suffix_labels(labels: list, rules) -> int:
+    """How many trailing labels form the public suffix (PSL algorithm: exception rules win,
+    otherwise the longest matching rule, otherwise the TLD)."""
+    normal, wild, exc = rules
+    n, best = len(labels), 1
+    for i in range(n):
+        cand = ".".join(labels[i:])
+        k = n - i
+        if cand in exc:
+            return k - 1
+        if k > best and (cand in normal or (i + 1 < n and ".".join(labels[i + 1:]) in wild)):
+            best = k
+    return best
+
+
 def registrable(domain: str) -> str:
+    """The registered (registrable) domain a name belongs to: mcmap.chase.com -> chase.com,
+    a.b.example.co.uk -> example.co.uk. A registrable domain returns itself."""
     labels = domain.split(".")
+    rules = _load_psl()
+    if rules:
+        k = _suffix_labels(labels, rules)
+        return ".".join(labels[-(k + 1):]) if len(labels) > k else domain
     if len(labels) >= 3 and ".".join(labels[-2:]) in MULTI_SUFFIXES:
         return ".".join(labels[-3:])
     return ".".join(labels[-2:])
@@ -104,18 +175,23 @@ def skipped_subdomains() -> dict:
             "sources_used": ["skipped: domain is not registered"]}
 
 
-def parent_note(domain: str) -> str:
+def parent_note(domain: str, whois=None) -> str:
+    """Note for a hostname below a registered domain. WHOIS for a hostname returns the registered
+    domain's record (R4); this says so, or that it couldn't be fetched."""
     parent = registrable(domain)
-    return (f"{domain} is a hostname under {parent}. Registration data (WHOIS) belongs to {parent}: "
-            "look that domain up for it.")
+    if isinstance(whois, dict) and "error" not in whois:
+        return (f"{domain} is a hostname under {parent}. Hostnames have no registration of their own: "
+                f"the WHOIS data is {parent}'s.")
+    return (f"{domain} is a hostname under {parent}. Hostnames have no registration of their own, "
+            f"and {parent}'s registration data couldn't be fetched right now.")
 
 
 def notes(domain: str, registered, whois) -> dict:
-    """The `note` field for a response, if any: not registered, or a hostname whose WHOIS failed."""
+    """The `note` field for a response, if any: not registered, or a hostname below a registered domain."""
     if registered is False:
         return {"note": note(domain)}
-    if registered is None and registrable(domain) != domain and isinstance(whois, dict) and "error" in whois:
-        return {"note": parent_note(domain)}
+    if registered is None and registrable(domain) != domain:
+        return {"note": parent_note(domain, whois)}
     return {}
 
 

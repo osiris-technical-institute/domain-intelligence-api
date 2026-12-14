@@ -10,7 +10,7 @@ Give the user a clear verdict backed by evidence they can check. Use the `domain
 ## 1. Work out which domain to check
 
 - From a URL, take the hostname. From an email address, take the part after `@`. If the user pasted headers, also note the `Reply-To` and `Return-Path` domains and the domains of any links.
-- Reduce the hostname to its registrable domain (`login.secure-example.co.uk` → `secure-example.co.uk`) and look that up. Keep the full hostname for the report: a brand name placed in a subdomain (`paypal.com.account-check.net`) is itself a red flag.
+- Look up the full hostname. A hostname below a registered domain (`login.secure-example.co.uk`) has no registration of its own, so its `whois` section is the registered domain's record (`whois.registered_domain` names it, here `secure-example.co.uk`); DNS, the certificate and the email checks are for the hostname itself. A brand name placed in a subdomain (`paypal.com.account-check.net`) is itself a red flag.
 - **Shared platforms:** if the registrable domain is a hosting or site-builder platform (for example `vercel.app`, `netlify.app`, `pages.dev`, `github.io`, `web.app`, `firebaseapp.com`, `workers.dev`, `blogspot.com`, `azurewebsites.net`), the registration and certificate belong to the platform, not to whoever made the page. Say so, skip the age argument, and judge the hostname itself.
 - If the domain imitates a brand, name the brand and its real domain. Look up the real one too when the comparison helps (age, registrar, DMARC).
 
@@ -18,7 +18,7 @@ Give the user a clear verdict backed by evidence they can check. Use the `domain
 
 Call `domain_lookup` with the domain. A section that comes back with an `error` field is unknown, not evidence either way. If a tool returns a usage-limit message, tell the user and stop retrying.
 
-If `registered` is false, the domain isn't registered at all (`note` says so): nothing is hosted there and no mail can come from it right now. A link to it is dead or mistyped, and an email showing it as the sender didn't really come from it. Someone could still register the name later, so a lookalike that isn't registered yet is worth reporting. If `registered` is null it couldn't be told; for a hostname the `note` names the domain to look up instead.
+If `registered` is false, the domain isn't registered at all (`note` says so): nothing is hosted there and no mail can come from it right now. A link to it is dead or mistyped, and an email showing it as the sender didn't really come from it. Someone could still register the name later, so a lookalike that isn't registered yet is worth reporting. If `registered` is null it couldn't be told, or the name is a hostname: then the `note` says the WHOIS data is its registered domain's, and age and registrar are that domain's.
 
 ## 3. Weigh the signals
 
@@ -34,11 +34,12 @@ Compare every date with today's date.
 - `ssl.valid_from` only days ago on a site that presents itself as long-established. Free certificates (Let's Encrypt, ZeroSSL, Google Trust Services) are normal for legitimate sites; the issuer alone is not evidence.
 - No working certificate (an `ssl` error) on a page that asks for a login or payment.
 - No MX records (`dns.MX` empty) on a domain that supposedly sent the email: the message came from somewhere else.
-- No SPF and no DMARC (`email_security`) on a domain presented as an established business.
+- No SPF and no DMARC policy (`email_security.dmarc.policy` is null) on a domain presented as an established business. A hostname without a DMARC record of its own is covered by its registered domain's policy (`dmarc.inherited_from` names it), so that alone isn't a gap.
+- The network behind the addresses (`dns.networks`, and `network` on live subdomains). It's context, not proof: big cloud and CDN networks (Cloudflare, Amazon, Google) host legitimate and phishing sites alike. A page claiming to be a bank on a small, unrelated hosting company is worth mentioning.
 - Few or no subdomains together with a very recent registration: typical of a throwaway domain.
 
 **Reassuring, but not proof**
-- Several years of age, a stable registrar, DMARC `p=reject` or `p=quarantine`, many live subdomains. Old domains can be compromised and legitimate platforms can host phishing pages, so these lower the risk without ruling it out.
+- Several years of age, a stable registrar, a DMARC policy of `reject` or `quarantine` (`email_security.dmarc.policy`, its own or inherited), many live subdomains. Old domains can be compromised and legitimate platforms can host phishing pages, so these lower the risk without ruling it out.
 
 ## 4. Payment-change and invoice emails
 

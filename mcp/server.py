@@ -83,7 +83,7 @@ OWN_KEY_HINT = {
                "with your own key as X-OTI-Key, instead of ChatGPT's hosted connector"),
     "smithery": "add an API key in this server's connection settings on Smithery (the X-RapidAPI-Key field takes both kinds of key)",
 }
-VERSION = "1.4.2"
+VERSION = "1.5.0"
 # OTI Labs keys (prepaid packs, metered keys) are checked and charged by the API itself.
 OTI_KEY_PREFIX = "oti_"
 KEYS_URL = "https://oti-labs.com/domain-intelligence-api#pricing"   # every way to get a key
@@ -121,9 +121,11 @@ mcp = MCPServer(
     icons=[Icon(src="https://oti-labs.com/favicon-192.png", mimeType="image/png", sizes=["192x192"])],
     instructions=(
         "Domain intelligence for any domain: WHOIS/RDAP registration (age, registrar, expiry), DNS "
-        "records, the live SSL certificate, subdomains (live hosts with IPs vs historical names) and "
-        "email authentication (SPF, DMARC, DKIM). Use domain_lookup for the full picture in one call, "
-        "or a single tool when only one part is needed. Pass bare domains such as example.com. "
+        "records with the network that runs each address, the live SSL certificate, subdomains (live "
+        "hosts with IPs and networks vs historical names) and email authentication (SPF, DMARC, DKIM). "
+        "Use domain_lookup for the full picture in one call, or a single tool when only one part is "
+        "needed. Pass bare domains such as example.com; a hostname such as mail.example.com also works "
+        "and gets its registered domain's registration and DMARC policy. "
         f"Works without a key for {KEYLESS_MONTHLY:,} lookups a month per IP (Claude's and ChatGPT's hosted "
         "connectors each share one larger pool among all their users). After that, send an API key: an OTI Labs key "
         "(starts with oti_) as X-OTI-Key, or a RapidAPI key subscribed to the Domain Intelligence API as "
@@ -468,8 +470,11 @@ async def domain_lookup(domain: Domain, ctx: Context, wait: Wait = False,
     the registry has no record of the domain and it has no DNS records (a `note` says so and the
     subdomain search is skipped), true when WHOIS or DNS shows it exists, and null when it can't be
     told (a rate-limited or silent registry, or a hostname below a registered domain; a `note` then
-    names the parent domain). Set wait=true to wait for every subdomain source (up to about 20 s)
-    instead of the fast first result."""
+    names the parent domain). For a hostname, `whois` is the registered domain's record
+    (`whois.registered_domain` names it) and a hostname without its own DMARC record gets that
+    domain's policy (`email_security.dmarc.inherited_from`). `dns.networks` and the live hosts name
+    the network (ASN and organisation) behind each address. Set wait=true to wait for every subdomain
+    source (up to about 20 s) instead of the fast first result."""
     d = _clean_domain(domain)
     data = await _fetch(ctx, f"/lookup/{d}", {"wait": 1} if wait else None)
     data["subdomains"] = _trim_subdomains(data.get("subdomains"), _clamp(subdomain_limit))
@@ -483,7 +488,10 @@ async def whois_lookup(domain: Domain, ctx: Context) -> dict[str, Any]:
     """Registration data for a domain: registrar, created, updated and expiry dates, nameservers and
     status. RDAP first (rdap.org, IANA bootstrap, 22 fallback servers), then port-43 WHOIS as a
     fallback (some ccTLD registries publish little or nothing). `_source` says which one answered. Use it for domain age, expiry or registrar checks.
-    If the domain isn't registered, the result also has `registered: false` and a `note` saying so. For a hostname below a registered domain, a `note` names the domain to look up instead."""
+    If the domain isn't registered, the result also has `registered: false` and a `note` saying so.
+    Hostnames have no registration of their own: for a hostname below a registered domain (such as
+    mail.example.com) the result is the registered domain's record, `registered_domain` names that
+    domain and a `note` says so."""
     d = _clean_domain(domain)
     return await _fetch(ctx, f"/domain/{d}/whois")
 
@@ -492,6 +500,9 @@ async def whois_lookup(domain: Domain, ctx: Context) -> dict[str, Any]:
 @_doc
 async def dns_records(domain: Domain, ctx: Context) -> dict[str, Any]:
     """DNS records for a domain: A, AAAA, MX, TXT, NS, CAA and SOA, resolved in parallel.
+    `networks` maps each A and AAAA address to the network that announces it: `asn`, `as_name` and
+    `network` (the organisation, such as Cloudflare or Amazon). That is the hosting, cloud or CDN
+    operator, which is not always the domain's owner, and not a location.
     If the domain isn't registered, the result also has `registered: false` and a `note` saying so."""
     d = _clean_domain(domain)
     return await _fetch(ctx, f"/domain/{d}/dns")
@@ -512,7 +523,8 @@ async def ssl_certificate(domain: Domain, ctx: Context) -> dict[str, Any]:
 async def subdomains(domain: Domain, ctx: Context, wait: Wait = False,
                      limit: _limit(100, "live hosts and names") = 100) -> dict[str, Any]:
     """Subdomains of a domain from certificate transparency logs, passive DNS and DNS brute force.
-    `live` lists hosts that resolve now, each with its IP; `subdomains` lists every name found, live
+    `live` lists hosts that resolve now, each with its IP and the network that announces it (`asn`,
+    `as_name`, `network`; null when `ip` is a CNAME target); `subdomains` lists every name found, live
     first; `pools` summarises large shared-infrastructure zones. The first lookup of a domain is a fast
     snapshot and later ones are fuller; set wait=true to wait for every source (up to about 20 s).
     If the domain isn't registered, the result also has `registered: false` and a `note` saying so. The search is then skipped."""
@@ -526,7 +538,11 @@ async def subdomains(domain: Domain, ctx: Context, wait: Wait = False,
 async def email_security(domain: Domain, ctx: Context) -> dict[str, Any]:
     """Email authentication for a domain: SPF and DMARC records, and DKIM keys found by probing about
     29 common selectors (Google, Microsoft 365, Mailchimp, SendGrid and others). Custom selectors
-    may not be found. If the domain isn't registered, the result also has `registered: false` and a `note` saying so."""
+    may not be found. `dmarc.policy` is the policy that applies (none, quarantine or reject). A
+    hostname with no DMARC record of its own is covered by its registered domain's record (RFC 7489:
+    its sp= policy if set, otherwise p=): `dmarc.present` stays false, `dmarc.inherited_from` names
+    that domain and `dmarc.inherited_records` holds its record. SPF is never inherited.
+    If the domain isn't registered, the result also has `registered: false` and a `note` saying so."""
     d = _clean_domain(domain)
     return await _fetch(ctx, f"/domain/{d}/email-security")
 
