@@ -1,7 +1,7 @@
 {
   "name": "oti-domain-intelligence",
   "displayName": "OTI Labs Domain Intelligence",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Look up any domain: WHOIS/RDAP registration, DNS and the networks behind it, the live SSL certificate, live subdomains with IPs, and SPF/DKIM/DMARC. Includes skills for phishing triage, email-security audits and domain due diligence.",
   "author": {
     "name": "OTI Labs",
@@ -26,6 +26,7 @@
   "documentationUrl": "https://oti-labs.com/mcp-server",
   "supportUrl": "https://github.com/osiris-technical-institute/domain-intelligence-api/issues",
   "privacyPolicyUrl": "https://oti-labs.com/privacy",
+  "termsOfServiceUrl": "https://oti-labs.com/terms",
   "userConfig": {
     "oti_key": {
       "type": "string",
