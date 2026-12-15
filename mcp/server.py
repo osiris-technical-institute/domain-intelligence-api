@@ -83,7 +83,7 @@ OWN_KEY_HINT = {
                "with your own key as X-OTI-Key, instead of ChatGPT's hosted connector"),
     "smithery": "add an API key in this server's connection settings on Smithery (the X-RapidAPI-Key field takes both kinds of key)",
 }
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 # OTI Labs keys (prepaid packs, metered keys) are checked and charged by the API itself.
 OTI_KEY_PREFIX = "oti_"
 KEYS_URL = "https://oti-labs.com/domain-intelligence-api#pricing"   # every way to get a key
@@ -193,6 +193,10 @@ async def _fetch(ctx: Context, path: str, params: dict | None = None) -> dict[st
         else:
             data = await _keyless(ctx, path, params)
         ok = True
+        # The API adds report_url (a link to the domain's web report) to every answer since R7. Tool results
+        # leave it out until the Claude directory listing says so; 1.6.0 passes it through.
+        if isinstance(data, dict):
+            data.pop("report_url", None)
         return data
     finally:
         await _track(ctx, path, kind, ok)

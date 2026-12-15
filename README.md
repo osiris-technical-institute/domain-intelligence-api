@@ -34,6 +34,22 @@ There are two kinds of key. Both work on every endpoint and return the same JSON
 
 With an OTI Labs key, each successful call uses one of the month's free requests first (they renew on the 1st, UTC), then one prepaid credit. Failed calls are free. Responses carry `X-Credits-Remaining`, plus `X-Free-Remaining` and `X-Free-Renews` on keys with a free allowance. Check a key at <https://oti-labs.com/my-key>.
 
+### With an OTI Labs key
+
+```bash
+curl -s "https://oti-labs.com/lookup/example.com" -H "X-OTI-Key: YOUR_OTI_KEY"
+```
+
+```python
+import requests
+
+r = requests.get("https://oti-labs.com/lookup/example.com",
+                 headers={"X-OTI-Key": "YOUR_OTI_KEY"}, timeout=30)
+print(r.headers.get("X-Credits-Remaining"), r.json()["whois"]["registrar"])
+```
+
+Each successful (2xx) response uses one credit and carries an `X-Credits-Remaining` header. Failed calls are refunded. A key with no credits left gets `402`; an unknown or revoked key gets `401`. Keys are limited to 120 requests a minute.
+
 ### With a RapidAPI key
 
 ```bash
@@ -68,22 +84,6 @@ const res = await fetch("https://domain-intelligence-api.p.rapidapi.com/lookup/e
 const data = await res.json();
 ```
 
-### With an OTI Labs key
-
-```bash
-curl -s "https://oti-labs.com/lookup/example.com" -H "X-OTI-Key: YOUR_OTI_KEY"
-```
-
-```python
-import requests
-
-r = requests.get("https://oti-labs.com/lookup/example.com",
-                 headers={"X-OTI-Key": "YOUR_OTI_KEY"}, timeout=30)
-print(r.headers.get("X-Credits-Remaining"), r.json()["whois"]["registrar"])
-```
-
-Each successful (2xx) response uses one credit and carries an `X-Credits-Remaining` header. Failed calls are refunded. A key with no credits left gets `402`; an unknown or revoked key gets `401`. Keys are limited to 120 requests a minute.
-
 ---
 
 ## MCP server
@@ -113,7 +113,9 @@ Tools: `domain_lookup`, `whois_lookup`, `dns_records`, `ssl_certificate`, `subdo
 
 Pass the bare hostname as the path parameter (no scheme, no path). Punycode (`xn--`) domains work. An invalid domain returns `400 {"detail": "invalid domain"}`.
 
-`/lookup` returns `domain`, `registered`, `elapsed_ms`, `cached` (which sections came from cache) and the five sections `dns`, `ssl`, `whois`, `subdomains`, `email_security`. If one section fails, it comes back as an object with an `error` field and the rest of the response is unaffected. `registered` is `false` only when the registry has no record of the domain and it has no DNS records (a `note` then says so and the subdomain search is skipped), `true` when WHOIS or DNS shows it exists, and `null` when that can't be told (a rate-limited registry, or a hostname below a registered domain, which has no registration of its own: its `whois` section is the registered domain's record and the `note` says so). The single-section endpoints add `registered: false` and the same `note` when the domain isn't registered, so a not-registered answer looks the same everywhere. Full response schemas and real examples are in the [OpenAPI spec](rapidapi/openapi.json).
+`/lookup` returns `domain`, `report_url`, `registered`, `elapsed_ms`, `cached` (which sections came from cache) and the five sections `dns`, `ssl`, `whois`, `subdomains`, `email_security`. If one section fails, it comes back as an object with an `error` field and the rest of the response is unaffected. `registered` is `false` only when the registry has no record of the domain and it has no DNS records (a `note` then says so and the subdomain search is skipped), `true` when WHOIS or DNS shows it exists, and `null` when that can't be told (a rate-limited registry, or a hostname below a registered domain, which has no registration of its own: its `whois` section is the registered domain's record and the `note` says so). The single-section endpoints add `registered: false` and the same `note` when the domain isn't registered, so a not-registered answer looks the same everywhere. Full response schemas and real examples are in the [OpenAPI spec](rapidapi/openapi.json).
+
+`report_url` is a link to the same result as a free web page, `https://oti-labs.com/report/{domain}`. The hosted REST API (oti-labs.com and RapidAPI) adds it to every answer about a domain: `/lookup`, each `/domain/{domain}/...` endpoint and `/demo`. The MCP tools leave it out for now. A self-hosted copy has no report pages, so it doesn't add it.
 
 ---
 
@@ -202,7 +204,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 127.0.0.1 --port 8001
 ```
 
-Needs Redis; the default is `redis://127.0.0.1:6379/0`. Put Caddy or nginx in front for TLS. OTI Labs keys and credits belong to the hosted service and aren't part of this repo; a self-hosted copy is protected by `RAPIDAPI_PROXY_SECRET` (or left open). The included [`domain-intel.service`](domain-intel.service) is the systemd unit used in production.
+Needs Redis; the default is `redis://127.0.0.1:6379/0`. Put Caddy or nginx in front for TLS. OTI Labs keys and credits, the web reports and `report_url` belong to the hosted service and aren't part of this repo; a self-hosted copy is protected by `RAPIDAPI_PROXY_SECRET` (or left open). The included [`domain-intel.service`](domain-intel.service) is the systemd unit used in production.
 
 | Variable | Purpose |
 |----------|---------|
