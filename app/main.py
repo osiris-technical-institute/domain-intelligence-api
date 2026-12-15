@@ -50,7 +50,7 @@ def _subs_caller_kind(request) -> str:
 
 app = FastAPI(
     title="Domain Intelligence API",
-    version="0.9.0",
+    version="0.10.0",
     description="Aggregated WHOIS, DNS, SSL, subdomains, and email security intelligence for any domain.",
 )
 
@@ -174,7 +174,7 @@ async def health():
         redis_ok = True
     except Exception:
         pass
-    return {"status": "ok", "service": "domain-intel", "version": "0.9.0", "redis": redis_ok}
+    return {"status": "ok", "service": "domain-intel", "version": "0.10.0", "redis": redis_ok}
 
 
 @app.get("/metrics")

@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Domain Intelligence API",
-    "version": "0.9.0",
-    "description": "WHOIS/RDAP, DNS, SSL/TLS, subdomains and email security (SPF, DMARC, DKIM) for any domain, in one REST call. /lookup/{domain} runs all five lookups in parallel; each section is also its own endpoint. If one section fails it is returned as an object with an `error` field and the rest of the response is unaffected. Successful results are cached per section: DNS 5 min, WHOIS 1 h, SSL 6 h, subdomains 24 h, email security 1 h. Hostnames: a name below a registered domain (such as mail.example.com) has no registration of its own, so its WHOIS section is the registered domain's record (`registered_domain` names it), and if it has no DMARC record of its own it is covered by the registered domain's policy (`dmarc.inherited_from`, RFC 7489). Networks: A/AAAA addresses (`dns.networks`) and live subdomain hosts carry the network that announces them (ASN and organisation, from iptoasn.com data): the hosting, cloud or CDN operator, not a location. Source code (MIT): https://github.com/osiris-technical-institute/domain-intelligence-api",
+    "version": "0.10.0",
+    "description": "WHOIS/RDAP, DNS, SSL/TLS, subdomains and email security (SPF, DMARC, DKIM) for any domain, in one REST call. /lookup/{domain} runs all five lookups in parallel; each section is also its own endpoint. If one section fails it is returned as an object with an `error` field and the rest of the response is unaffected. Successful results are cached per section: DNS 5 min, WHOIS 1 h, SSL 6 h, subdomains 24 h, email security 1 h. Hostnames: a name below a registered domain (such as mail.example.com) has no registration of its own, so its WHOIS section is the registered domain's record (`registered_domain` names it), and if it has no DMARC record of its own it is covered by the registered domain's policy (`dmarc.inherited_from`, RFC 7489). Networks: A/AAAA addresses (`dns.networks`) and live subdomain hosts carry the network that announces them (ASN and organisation, from iptoasn.com data): the hosting, cloud or CDN operator, not a location. Every answer about a domain also has `report_url`, a link to the same result as a free web page (https://oti-labs.com/report/{domain}); a self-hosted copy has no report pages, so it leaves it out. Source code (MIT): https://github.com/osiris-technical-institute/domain-intelligence-api",
     "x-rapidapi-category": "Cybersecurity",
     "contact": {
       "name": "OTI Labs support",
@@ -100,6 +100,7 @@
                 },
                 "example": {
                   "domain": "stripe.com",
+                  "report_url": "https://oti-labs.com/report/stripe.com",
                   "elapsed_ms": 41,
                   "cached": {
                     "dns": true,
@@ -351,7 +352,8 @@
                     "NS-423.AWSDNS-52.COM",
                     "NS-705.AWSDNS-24.NET"
                   ],
-                  "_source": "rdap.org"
+                  "_source": "rdap.org",
+                  "report_url": "https://oti-labs.com/report/stripe.com"
                 }
               }
             }
@@ -447,7 +449,8 @@
                       "as_name": "AMAZON-02",
                       "network": "Amazon.com, Inc."
                     }
-                  }
+                  },
+                  "report_url": "https://oti-labs.com/report/stripe.com"
                 }
               }
             }
@@ -514,7 +517,8 @@
                     "stripe.com",
                     "www.stripe.com"
                   ],
-                  "signature_algorithm": "ecdsa-with-SHA384"
+                  "signature_algorithm": "ecdsa-with-SHA384",
+                  "report_url": "https://oti-labs.com/report/stripe.com"
                 }
               }
             }
@@ -626,7 +630,8 @@
                     "tls-certs: 62 found",
                     "permutations: 6 found"
                   ],
-                  "pools": []
+                  "pools": [],
+                  "report_url": "https://oti-labs.com/report/stripe.com"
                 }
               }
             }
@@ -725,7 +730,8 @@
                       }
                     ],
                     "note": "Probed common selectors (Google, Microsoft 365, Mailchimp, SendGrid, etc.). Custom or hash-based selectors aren't auto-discoverable."
-                  }
+                  },
+                  "report_url": "https://oti-labs.com/report/stripe.com"
                 }
               }
             }
@@ -776,6 +782,7 @@
                 },
                 "example": {
                   "domain": "stripe.com",
+                  "report_url": "https://oti-labs.com/report/stripe.com",
                   "demo_meta": {
                     "requests_used_today": 1,
                     "daily_limit": 5,
@@ -973,9 +980,10 @@
                 },
                 "example": {
                   "error": "demo_rate_limit_exceeded",
-                  "message": "Demo limit is 5 req/IP/day. Subscribe on RapidAPI for full access.",
+                  "message": "Demo limit is 5 req/IP/day. For more, use an API key: a free OTI Labs key (1,000 requests a month, just an email: https://oti-labs.com/free-api-key), prepaid credits from $10, or a RapidAPI plan (all options: https://oti-labs.com/domain-intelligence-api#pricing). The full report for example.com is free with no daily limit: https://oti-labs.com/report/example.com",
+                  "report_url": "https://oti-labs.com/report/example.com",
                   "retry_after_seconds": 51840,
-                  "subscribe_url": "https://rapidapi.com/osiris-technical-institute-osiris-technical-institute-default/api/domain-intelligence-api/pricing"
+                  "subscribe_url": "https://oti-labs.com/domain-intelligence-api#pricing"
                 }
               }
             }
@@ -1015,7 +1023,7 @@
                 "example": {
                   "status": "ok",
                   "service": "domain-intel",
-                  "version": "0.9.0",
+                  "version": "0.10.0",
                   "redis": true
                 }
               }
@@ -1042,6 +1050,11 @@
         "properties": {
           "domain": {
             "type": "string"
+          },
+          "report_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Link to the same result as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy has no report pages, so it leaves it out."
           },
           "registered": {
             "type": [
@@ -1203,6 +1216,11 @@
           "registered_domain": {
             "type": "string",
             "description": "Only present for a hostname below a registered domain (e.g. mail.example.com): the registered domain this record belongs to. Hostnames have no registration of their own."
+          },
+          "report_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy leaves it out."
           }
         }
       },
@@ -1268,6 +1286,11 @@
               "$ref": "#/components/schemas/Network"
             },
             "description": "For each A and AAAA address, the network that announces it: the hosting, cloud or CDN operator (not always the domain's owner), not a location. Addresses that aren't announced on the internet are left out. Absent when the server has no network data."
+          },
+          "report_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy leaves it out."
           }
         }
       },
@@ -1318,6 +1341,11 @@
           "note": {
             "type": "string",
             "description": "Only present when the domain isn't registered, saying so."
+          },
+          "report_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy leaves it out."
           }
         }
       },
@@ -1381,6 +1409,11 @@
           "note": {
             "type": "string",
             "description": "Only present when the domain isn't registered, saying so."
+          },
+          "report_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy leaves it out."
           }
         }
       },
@@ -1530,6 +1563,11 @@
           "note": {
             "type": "string",
             "description": "Only present when the domain isn't registered, saying so."
+          },
+          "report_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy leaves it out."
           }
         }
       },
@@ -1567,6 +1605,11 @@
           "note": {
             "type": "string",
             "description": "Only present when the domain isn't registered, saying so, or for a hostname below a registered domain, naming the domain to look up instead."
+          },
+          "report_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy leaves it out."
           }
         }
       },
@@ -1575,6 +1618,11 @@
         "properties": {
           "domain": {
             "type": "string"
+          },
+          "report_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Link to the same result as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy has no report pages, so it leaves it out."
           },
           "registered": {
             "type": [
@@ -1670,6 +1718,11 @@
           },
           "subscribe_url": {
             "type": "string"
+          },
+          "report_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Link to the domain's full report as a free web page, with no daily limit."
           }
         }
       },
