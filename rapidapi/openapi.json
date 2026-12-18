@@ -185,7 +185,7 @@
                       "NS-423.AWSDNS-52.COM",
                       "NS-705.AWSDNS-24.NET"
                     ],
-                    "_source": "rdap.org"
+                    "_source": "iana-bootstrap:https://rdap.verisign.com/com/v1/"
                   },
                   "subdomains": {
                     "count": 371,
@@ -352,7 +352,7 @@
                     "NS-423.AWSDNS-52.COM",
                     "NS-705.AWSDNS-24.NET"
                   ],
-                  "_source": "rdap.org",
+                  "_source": "iana-bootstrap:https://rdap.verisign.com/com/v1/",
                   "report_url": "https://oti-labs.com/report/stripe.com"
                 }
               }
@@ -865,7 +865,7 @@
                       "NS-423.AWSDNS-52.COM",
                       "NS-705.AWSDNS-24.NET"
                     ],
-                    "_source": "rdap.org"
+                    "_source": "iana-bootstrap:https://rdap.verisign.com/com/v1/"
                   },
                   "subdomains": {
                     "count": 371,
@@ -1200,7 +1200,7 @@
           },
           "_source": {
             "type": "string",
-            "description": "Tier that answered, e.g. rdap.org, iana-bootstrap:..., fallback:..., port43:whois.nic.fr"
+            "description": "Tier that answered, e.g. iana-bootstrap:https://rdap.nic.fr/, fallback:..., port43:whois.nic.fr, or rdap.org when the IANA bootstrap couldn't be loaded"
           },
           "registered": {
             "type": "boolean",
