@@ -21,6 +21,10 @@ TTL = {
     "aggregate": 300,     # 5 min (limited by shortest component)
 }
 
+# Answers from registries that allow only a few queries a day per address are kept longer, so repeat
+# lookups don't use up the allowance (whois.weare.ie: about 200 a day, then "daily limit reached").
+SOURCE_TTL = {"port43:whois.weare.ie": 86400}
+
 _client: Optional[aioredis.Redis] = None
 
 
@@ -57,6 +61,8 @@ async def set_cached(namespace: str, domain: str, value: Any) -> None:
     try:
         c = get_client()
         ttl = TTL.get(namespace, 300)
+        if isinstance(value, dict) and value.get("_source") in SOURCE_TTL:
+            ttl = SOURCE_TTL[value["_source"]]
         await c.set(_key(namespace, domain), json.dumps(value, default=str), ex=ttl)
     except Exception as e:
         log.warning("cache_set_failed ns=%s err=%s", namespace, e)

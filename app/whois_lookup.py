@@ -1,20 +1,38 @@
 """RDAP/WHOIS lookup with multi-source fallback chain.
 
 Chain (per request, first success wins):
-  1. rdap.org universal redirect  (handles most TLDs, fast)
-  2. IANA RDAP bootstrap registry -> authoritative TLD RDAP server
-  3. Hardcoded fallback endpoints  for ~22 common TLDs (direct RDAP)
+  1. IANA RDAP bootstrap registry -> the TLD's own RDAP server
+  2. Hardcoded fallback endpoints  for 23 common TLDs (direct RDAP), when
+                                  different from the bootstrap's (e.g. .ch, .li)
+  3. rdap.org universal redirect  only when the IANA bootstrap can't be loaded
+                                  (it redirects from the same bootstrap data)
   4. Port-43 socket WHOIS         for legacy/ccTLDs without RDAP, plus
                                   IANA referral lookup for unknown TLDs
 
-Each step has its own short timeout so a single hanging source
-cannot block the whole request.  IANA bootstrap is cached 24h.
+Pacing (2026-12-18): registries limit how often one IP may ask (AFNIC restricts
+IPs that query too often). So each lookup asks a registry once, at most
+HOST_MAX_CONCURRENT requests per host run at a time (per worker), starts are
+spaced HOST_MIN_INTERVAL apart, and a host that answers 429/5xx, times out or
+won't connect is skipped for HOST_COOLDOWN seconds (port 43 is tried instead).
+The chain stops at WHOIS_BUDGET, under the 8 s the caller allows (timeouts.py),
+and a failed lookup is logged with its domain. IANA bootstrap is cached 24h.
+
+Coverage (2026-12-18, R15): registries that refuse our server are not asked on
+port 43 (_PORT43_UNUSABLE: .es, .gr, .hu; .ch, .li, .info, .app and .dev answer
+over RDAP), and rdap.org is asked only when the IANA bootstrap can't be loaded
+(it redirects from the same data, so it can only 404 for TLDs not in it). A short
+"daily limit" or "not permitted" answer is a refusal, not "no such domain": the
+host cools for LIMIT_COOLDOWN. The parser reads block layouts (.edu, .je/.gg,
+.eu, .it, .nl, .uk, .tr) and JPRS "[Key] value" lines (.jp, asked for English).
+Registrant and contact blocks are skipped: no contact data is returned.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import asyncio
 import time
 import logging
+import os
 import re
+import urllib.parse
 from typing import Optional
 
 import httpx
@@ -30,6 +48,51 @@ DIRECT_RDAP_TIMEOUT  = 4.0
 PORT43_CONNECT_TIMEOUT = 3.0
 PORT43_READ_TIMEOUT  = 5.0
 PORT43_MAX_BYTES     = 65536
+
+WHOIS_BUDGET        = float(os.environ.get("WHOIS_BUDGET", "7.5"))      # timeouts.py cuts at 8.0
+HOST_MAX_CONCURRENT = int(os.environ.get("WHOIS_HOST_MAX_CONCURRENT", "2"))
+HOST_MIN_INTERVAL   = float(os.environ.get("WHOIS_HOST_MIN_INTERVAL", "0.3"))
+HOST_COOLDOWN       = float(os.environ.get("WHOIS_HOST_COOLDOWN", "30"))
+LIMIT_COOLDOWN      = float(os.environ.get("WHOIS_LIMIT_COOLDOWN", "3600"))   # "daily limit reached" etc.
+
+_inflight: dict = {}         # host -> requests running now (this worker)
+_next_start: dict = {}       # host -> monotonic time the next request may start
+_cool_until: dict = {}       # host -> monotonic time it may be asked again
+_THROTTLE = re.compile(r"status (?:429|5\d\d)\b|Timeout|ConnectError|RemoteProtocolError|no response")
+
+
+def _host_of(url: str) -> str:
+    return urllib.parse.urlsplit(url).hostname or url
+
+
+def _cooling(host: str) -> bool:
+    return _cool_until.get(host, 0.0) > time.monotonic()
+
+
+def _cool(host: str, why: str, seconds: Optional[float] = None) -> None:
+    seconds = HOST_COOLDOWN if seconds is None else seconds
+    if not _cooling(host):
+        log.warning("whois_host_cooldown host=%s seconds=%s why=%s", host, seconds, why[:120])
+    _cool_until[host] = max(_cool_until.get(host, 0.0), time.monotonic() + seconds)
+
+
+async def _take(host: str, left) -> bool:
+    """Wait for a free slot for *host* (concurrency cap and start spacing). False if the budget
+    would run out first. No lock is held while waiting, so a cancelled lookup leaks nothing."""
+    while True:
+        now = time.monotonic()
+        wait = _next_start.get(host, 0.0) - now
+        if _inflight.get(host, 0) < HOST_MAX_CONCURRENT and wait <= 0:
+            _inflight[host] = _inflight.get(host, 0) + 1
+            _next_start[host] = now + HOST_MIN_INTERVAL
+            return True
+        if left() < 1.0:
+            return False
+        await asyncio.sleep(min(0.05, wait) if wait > 0 else 0.05)
+
+
+def _give(host: str) -> None:
+    _inflight[host] = max(0, _inflight.get(host, 0) - 1)
 
 _bootstrap_cache: dict = {"data": None, "fetched_at": 0.0}
 
@@ -57,7 +120,7 @@ _FALLBACK_RDAP_SERVERS = {
     "us":     "https://rdap.nic.us/",
     "uk":     "https://rdap.nominet.uk/uk/",
     "de":     "https://rdap.denic.de/",
-    "eu":     "https://rdap.eu/",
+    # "eu": rdap.eu does not accept connections from our server (checked 2026-12-17/18); .eu uses port 43
 }
 
 # Port-43 WHOIS servers per TLD. Sourced from IANA's published WHOIS server data
@@ -68,13 +131,10 @@ _PORT43_SERVERS = {
     "com":    "whois.verisign-grs.com",
     "net":    "whois.verisign-grs.com",
     "org":    "whois.publicinterestregistry.org",
-    "info":   "whois.afilias.net",
     "biz":    "whois.nic.biz",
     "io":     "whois.nic.io",
     "co":     "whois.registry.co",
     "ai":     "whois.nic.ai",
-    "app":    "whois.nic.google",
-    "dev":    "whois.nic.google",
     "xyz":    "whois.nic.xyz",
     "online": "whois.nic.online",
     "site":   "whois.nic.site",
@@ -96,9 +156,7 @@ _PORT43_SERVERS = {
     "ru":     "whois.tcinet.ru",
     "cn":     "whois.cnnic.cn",
     "br":     "whois.registro.br",
-    "es":     "whois.nic.es",
     "it":     "whois.nic.it",
-    "ch":     "whois.nic.ch",
     "at":     "whois.nic.at",
     "pl":     "whois.dns.pl",
     "se":     "whois.iis.se",
@@ -110,25 +168,36 @@ _PORT43_SERVERS = {
     "ie":     "whois.weare.ie",
     "nz":     "whois.srs.net.nz",
     "za":     "whois.registry.net.za",
-    "in":     "whois.registry.in",
+    "in":     "whois.nixiregistry.in",
     "kr":     "whois.kr",
     "sg":     "whois.sgnic.sg",
     "il":     "whois.isoc.org.il",
     "ar":     "whois.nic.ar",
-    "tr":     "whois.nic.tr",
-    "hu":     "whois.nic.hu",
+    "tr":     "whois.trabis.gov.tr",   # whois.nic.tr no longer answers (TRABIS, 2022)
     "cz":     "whois.nic.cz",
     "ro":     "whois.rotld.ro",
-    "gr":     "whois.ics.forth.gr",
     "lv":     "whois.nic.lv",
     "lt":     "whois.domreg.lt",
     "ee":     "whois.tld.ee",
     "is":     "whois.isnic.is",
     "lu":     "whois.dns.lu",
-    "li":     "whois.nic.li",
     # Special / restricted (often respond but with limited data)
     "edu":    "whois.educause.edu",
 }
+
+# Registries whose port-43 service doesn't work for us (checked 2026-12-18). Not asked; the note says why.
+_PORT43_UNUSABLE = {
+    "es": "the .es registry answers WHOIS only from addresses it has authorised",
+    "gr": "the .gr registry has no public WHOIS server",
+    "hu": "the .hu registry publishes no registration data over WHOIS",
+    "ch": "the .ch registry refuses WHOIS from automated clients (its RDAP server is asked)",
+    "li": "the .li registry refuses WHOIS from automated clients (its RDAP server is asked)",
+    "info": "the .info registry has no WHOIS server any more (RDAP only)",
+    "app": "the .app registry has no WHOIS server any more (RDAP only)",
+    "dev": "the .dev registry has no WHOIS server any more (RDAP only)",
+}
+# Query text per server, where the plain domain isn't right. JPRS answers in Japanese unless "/e" is added.
+_PORT43_QUERY = {"whois.jprs.jp": "{}/e"}
 
 # Fallback when we have no entry for a TLD: ask IANA, parse its referral.
 _PORT43_IANA = "whois.iana.org"
@@ -171,16 +240,16 @@ _FIELD_ALIASES = {
     "created": (
         "creation date", "created", "created on", "registered on", "registered",
         "domain registration date", "registration time", "created date",
-        "domain create date",
+        "domain create date", "domain record activated", "registration date",
     ),
     "updated": (
         "updated date", "updated", "last updated", "last-update", "modified",
-        "changed", "last modified",
+        "changed", "last modified", "domain record last updated", "last update",
     ),
     "expires": (
         "expiration date", "registry expiry date", "registrar registration expiration date",
         "expires", "expires on", "expiry", "expire date", "expire",
-        "paid-till", "valid until",
+        "paid-till", "valid until", "domain expires", "expiry date", "renewal date",
     ),
     "handle": (
         "registry domain id", "domain id", "roid",
@@ -206,36 +275,91 @@ _DATE_FORMATS = (
     "%Y.%m.%d %H:%M:%S", "%Y.%m.%d",
     "%d-%b-%Y %H:%M:%S", "%d-%b-%Y",
     "%a %b %d %Y", "%a %b %d %H:%M:%S %Y",
+    "%Y-%b-%d", "%d %B %Y", "%d-%B-%Y", "%d %b %Y",
 )
+_ORDINAL = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)\b", re.I)
+_JST = timezone(timedelta(hours=9))
 _TZ_SUFFIX = re.compile(r"\s*(?:\((?:[A-Z]{2,5})\)|UTC|GMT|[A-Z]{3,4}T)$")
 
 
 def _iso_date(value):
     if not value or not isinstance(value, str):
         return value
+    jst = "(JST)" in value
     v = _TZ_SUFFIX.sub("", value.strip())
+    v = _ORDINAL.sub(r"\1", v).rstrip(".").strip()     # "31st December 1996", "2001-Aug-23."
     for fmt in _DATE_FORMATS:
         try:
             dt = datetime.strptime(v, fmt)
         except ValueError:
             continue
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.replace(tzinfo=_JST if jst else timezone.utc)
         return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return value
 
 
+_MISS_PATTERNS = (
+    "no match for", "not found", "no entries found", "no data found",
+    "no such domain", "domain not found", "not registered",
+)
+# Short answers that mean "not now / not from you" rather than "no such domain". Checked before parsing,
+# and only on short answers, so disclaimers that mention query limits don't count.
+_REFUSAL = re.compile(r"daily limit|query limit|limit exceeded|too many (?:queries|requests)|not permitted|"
+                      r"excessive (?:querying|queries)|rate limit", re.I)
+_REFUSAL_MAX_BYTES = 600
+# "[Created on]  2005/05/30" lines (JPRS, .jp). Only these keys are read; registrant and contact lines are not.
+_BRACKET_LINE = re.compile(r"^(?:[a-z]\.\s*)?\[(.+?)\]\s*(.*)$")
+_BRACKET_FIELDS = {
+    "created on": "created", "expires on": "expires", "last updated": "updated", "last update": "updated",
+    "name server": "ns", "status": "status", "state": "status",
+}
+# Block layouts: a "Key:" (or bare "Key") heading with its values indented below it (.edu, .je/.gg, .eu,
+# .it, .nl, .uk), or "** Key:" headings with values below them (.tr).
+_BLOCK_NS = ("name servers", "name server", "nameservers", "nameserver", "domain servers", "dns servers",
+             "domain nameservers", "nserver")
+_BLOCK_STATUS = ("domain status", "status")
+_BLOCK_REGISTRAR = ("registrar", "sponsoring registrar")
+_REGISTRAR_NAME_KEYS = ("name", "registrar name", "organization name", "organisation", "organization")
+# Contact blocks are skipped whole: registrant and contact details are never returned.
+_BLOCK_SKIP = re.compile(r"registrant|contact|admin|technical|\btech\b|billing|holder|owner|onsite", re.I)
+_REGISTERED_ON = re.compile(r"^registered on:?\s+(.+?)(?:\s+at\s+[\d:.]+)?$", re.I)
+_STAR_HEADING = re.compile(r"^\*\*+\s*([^*\s].*)$")    # "** Registrar:" (.tr)
+_REGISTRAR_NOISE = re.compile(r"\s*[\[(][^\])]*(?:https?://|www\.|tag\s*=)[^\])]*[\])]", re.I)
+
+
+# Line-start wordings for "no such domain" (checked 2026-12-18 with a made-up name on every server we use):
+# .jp "No match!!", .no "% No match", .tr "No match found for", .at "% nothing found", .cn "No matching record.",
+# .il "% No data was found to match", .za "No information was found matching", .pl "No information available about".
+_MISS_LINE = re.compile(r"^[%>*\s-]*(?:no match\b|nothing found|no matching record|no data was found to match|"
+                        r"no information was found matching|no information available about domain name|not found\b)",
+                        re.I | re.M)
+
+
+def _port43_miss(raw: str, domain: str = "") -> bool:
+    lower = raw.lower()
+    if any(pat in lower for pat in _MISS_PATTERNS) or _MISS_LINE.search(raw):
+        return True
+    d = domain.lower()     # .nl "x.nl is free", Radix "Domain x.site is available for registration", .pt "x.pt - No Match"
+    return bool(d) and any(p in lower for p in (f"{d} is free", f"domain {d} is available for registration",
+                                                f"{d} - no match"))
+
+
+def _port43_refusal(raw: str) -> Optional[str]:
+    if raw and len(raw) <= _REFUSAL_MAX_BYTES:
+        m = _REFUSAL.search(raw)
+        if m:
+            return m.group(0).lower()
+    return None
+
+
 def _parse_port43(raw: str, domain: str) -> Optional[dict]:
-    """Tolerant key/value parser for port-43 WHOIS text. Returns None on obvious miss."""
+    """Tolerant parser for port-43 WHOIS text: "Key: value" lines, "[Key] value" lines (JPRS), and
+    blocks whose values sit indented below a heading. Contact blocks are skipped. Returns None on an
+    obvious miss or when nothing useful was found."""
     if not raw or not raw.strip():
         return None
-    lower = raw.lower()
-    # Common "no match" indicators (registry-specific, kept short)
-    miss_patterns = [
-        "no match for", "not found", "no entries found", "no data found",
-        "no such domain", "domain not found", "not registered",
-    ]
-    if any(pat in lower for pat in miss_patterns):
+    if _port43_miss(raw, domain):
         return None
 
     out: dict = {
@@ -245,34 +369,112 @@ def _parse_port43(raw: str, domain: str) -> Optional[dict]:
     status_set: list = []
     ns_set: list = []
 
-    for line in raw.splitlines():
-        line = line.strip()
-        if not line or line.startswith(("%", "#", ">>>")):
-            continue
-        if ":" not in line:
-            continue
-        key, _, value = line.partition(":")
-        key = key.strip().lower()
-        value = value.strip()
-        if not value:
-            continue
-        # Multi-value fields
+    def add_ns(v: str) -> None:
+        parts = v.split()
+        v = parts[0].lower().rstrip(".") if parts else ""
+        if v and "." in v and v not in ns_set:
+            ns_set.append(v)
+
+    def add_status(v: str) -> None:
+        # Strip trailing "https://icann.org/..." link present in some registries
+        v = v.split(" https://", 1)[0].strip()
+        if v and v not in status_set:
+            status_set.append(v)
+
+    def set_registrar(v: str) -> None:
+        v = _REGISTRAR_NOISE.sub("", v).strip()
+        if v and out["registrar"] is None:
+            out["registrar"] = v
+
+    def flat(key: str, value: str) -> None:
         if key in _STATUS_ALIASES:
-            # Strip trailing "https://icann.org/..." link present in some registries
-            v = value.split(" https://", 1)[0].strip()
-            if v and v not in status_set:
-                status_set.append(v)
-            continue
+            add_status(value)
+            return
         if key in _NAMESERVER_ALIASES:
-            v = value.split()[0].lower().rstrip(".")
-            if v and v not in ns_set:
-                ns_set.append(v)
-            continue
+            add_ns(value)
+            return
         # Single-value fields (first match wins to honor registry's own ordering)
         for canonical, aliases in _FIELD_ALIASES.items():
             if key in aliases and out[canonical] is None:
                 out[canonical] = value
                 break
+
+    section, sec_indent, sec_star = None, -1, False
+    for raw_line in raw.splitlines():
+        exp = raw_line.expandtabs(8)
+        line = exp.strip()
+        if not line:
+            if not sec_star:
+                section = None
+            continue
+        if line.startswith(("%", "#", ">>>")):
+            continue
+        indent = len(exp) - len(exp.lstrip())
+        star = False
+        if line.startswith("*"):
+            m = _STAR_HEADING.match(line)
+            if not m:                           # "*****" banners and "* notes" are comments (.it)
+                continue
+            star, line = True, m.group(1)
+        inside = section is not None and (indent > sec_indent or (sec_star and not star))
+        if not inside:
+            section, sec_star = None, False
+
+        b = _BRACKET_LINE.match(line)
+        if b:
+            field = _BRACKET_FIELDS.get(b.group(1).strip().lower())
+            value = b.group(2).strip()
+            if field and value:
+                if field == "ns":
+                    add_ns(value)
+                elif field == "status":
+                    add_status(value)
+                elif out[field] is None:
+                    out[field] = value
+            continue
+
+        key, value = None, line
+        if ":" in line:
+            k, _, v = line.partition(":")
+            if not v.startswith("//"):          # "Name (https://...)" is a value, not a key
+                key, value = k.strip().lower().rstrip(". "), v.strip()
+
+        if inside:
+            if _BLOCK_SKIP.search(section):
+                continue
+            if section in _BLOCK_NS:
+                if key is None:
+                    add_ns(value)
+                continue
+            if section in _BLOCK_STATUS:
+                if key is None:
+                    add_status(value)
+                continue
+            if section in _BLOCK_REGISTRAR:
+                if key is None or (key in _REGISTRAR_NAME_KEYS and value):
+                    set_registrar(value)
+                continue
+            m = _REGISTERED_ON.match(line)      # other blocks (dates): "Registered on 31st December 1996 at 00:00"
+            if m:
+                if out["created"] is None:
+                    out["created"] = m.group(1)
+                continue
+            if key is None:
+                continue
+            if value:
+                flat(key, value)
+            continue
+
+        if key is None:
+            # A bare short line ("Registrar", "Nameservers") can head a block of indented lines.
+            if len(line) <= 40 and "." not in line:
+                section, sec_indent, sec_star = line.lower(), indent, star
+            continue
+        if not value:
+            if len(key) <= 40:
+                section, sec_indent, sec_star = key, indent, star
+            continue
+        flat(key, value)
 
     out["status"] = status_set
     out["nameservers"] = ns_set
@@ -283,13 +485,14 @@ def _parse_port43(raw: str, domain: str) -> Optional[dict]:
         return None
     return out
 
-
-async def _query_port43(server: str, query: str) -> Optional[str]:
-    """Send `query\\r\\n` to `server:43`, read whole response, return decoded text."""
+async def _query_port43(server: str, query: str, connect_timeout: float = PORT43_CONNECT_TIMEOUT,
+                        read_timeout: float = PORT43_READ_TIMEOUT) -> Optional[str]:
+    """Send `query\\r\\n` to `server:43` and read until the server closes (or PORT43_MAX_BYTES, or the
+    read timeout: then whatever arrived is returned). Decoded text, or None if nothing came back."""
     try:
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(server, 43),
-            timeout=PORT43_CONNECT_TIMEOUT,
+            timeout=connect_timeout,
         )
     except Exception as exc:
         log.warning("port43_connect_failed server=%s err=%s", server, exc)
@@ -297,14 +500,25 @@ async def _query_port43(server: str, query: str) -> Optional[str]:
     try:
         writer.write((query + "\r\n").encode("utf-8", "ignore"))
         await writer.drain()
+        buf = b""
+        end = time.monotonic() + read_timeout
         try:
-            buf = await asyncio.wait_for(
-                reader.read(PORT43_MAX_BYTES),
-                timeout=PORT43_READ_TIMEOUT,
-            )
+            while len(buf) < PORT43_MAX_BYTES:
+                remaining = end - time.monotonic()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError
+                chunk = await asyncio.wait_for(reader.read(PORT43_MAX_BYTES - len(buf)), timeout=remaining)
+                if not chunk:
+                    break
+                buf += chunk
         except asyncio.TimeoutError:
-            log.warning("port43_read_timeout server=%s", server)
-            return None
+            if not buf:
+                log.warning("port43_read_timeout server=%s", server)
+                return None
+            log.warning("port43_read_partial server=%s bytes=%s", server, len(buf))
+        except (ConnectionError, OSError):
+            if not buf:
+                return None
         # Best-effort decode, falling back to latin-1 for non-UTF8 ccTLD responses.
         for enc in ("utf-8", "latin-1"):
             try:
@@ -318,7 +532,6 @@ async def _query_port43(server: str, query: str) -> Optional[str]:
             await writer.wait_closed()
         except Exception:
             pass
-
 
 async def _resolve_port43_server(tld: str) -> tuple[Optional[str], str]:
     """Return (server, source_label) for a TLD's port-43 WHOIS server.
@@ -336,20 +549,46 @@ async def _resolve_port43_server(tld: str) -> tuple[Optional[str], str]:
     return None, "no-server"
 
 
-async def _try_port43_whois(domain: str, tld: str) -> tuple[Optional[dict], str]:
-    """Tier 4: port-43 socket WHOIS fallback. Returns (parsed_or_None, log_msg)."""
+async def _try_port43_whois(domain: str, tld: str, left=None) -> tuple[Optional[dict], str]:
+    """Tier 4: port-43 socket WHOIS fallback. Returns (parsed_or_None, log_msg). The note says
+    "no-match" only when the registry said the domain doesn't exist (registration.py reads it)."""
+    if left is None:
+        _end = time.monotonic() + PORT43_CONNECT_TIMEOUT + PORT43_READ_TIMEOUT
+        left = lambda: _end - time.monotonic()  # noqa: E731
+    if tld in _PORT43_UNUSABLE:
+        return None, f"port43[{tld}]: not used, {_PORT43_UNUSABLE[tld]}"
     server, source = await _resolve_port43_server(tld)
     if not server:
         return None, f"port43[{tld}]: no whois server"
-    raw = await _query_port43(server, domain)
+    if _cooling(server):
+        return None, f"port43[{tld}]: {server} cooling down"
+    if not await _take(server, left):
+        return None, f"port43[{tld}]: {server} busy"
+    try:
+        cap = max(0.5, left() - 0.1)
+        ct = min(PORT43_CONNECT_TIMEOUT, cap)
+        rt = min(PORT43_READ_TIMEOUT, cap)
+        query = _PORT43_QUERY.get(server, "{}").format(domain)
+        try:
+            raw = await asyncio.wait_for(_query_port43(server, query, ct, rt), cap)
+        except asyncio.TimeoutError:
+            raw = None
+    finally:
+        _give(server)
     if not raw:
+        _cool(server, "no response")
         return None, f"port43[{tld}]: {server} no response"
+    why = _port43_refusal(raw)
+    if why:
+        _cool(server, f"refused: {why}", LIMIT_COOLDOWN if ("daily" in why or "not permitted" in why) else None)
+        return None, f"port43[{tld}]: {server} refused ({why})"
     parsed = _parse_port43(raw, domain)
     if parsed is None:
-        return None, f"port43[{tld}]: {server} parsed empty / no-match"
+        if _port43_miss(raw, domain):
+            return None, f"port43[{tld}]: {server} no-match"
+        return None, f"port43[{tld}]: {server} answer not readable ({len(raw)} bytes)"
     parsed["_source"] = f"port43:{server}" + ("" if source == "static" else " (via iana-referral)")
     return parsed, f"port43[{tld}]: ok via {server}"
-
 
 # --- RDAP helpers (unchanged) ---
 
@@ -386,13 +625,13 @@ def _rdap_server_for_tld(bootstrap: dict, tld: str) -> Optional[str]:
     return None
 
 
-async def _try_rdap_org(client: httpx.AsyncClient, domain: str):
+async def _try_rdap_org(client: httpx.AsyncClient, domain: str, timeout: float = RDAP_ORG_TIMEOUT):
     """Attempt lookup via rdap.org universal redirect service."""
     try:
         r = await client.get(
             f"https://rdap.org/domain/{domain}",
             headers={"Accept": "application/rdap+json"},
-            timeout=RDAP_ORG_TIMEOUT,
+            timeout=timeout,
             follow_redirects=True,
         )
         if r.status_code == 200:
@@ -402,14 +641,15 @@ async def _try_rdap_org(client: httpx.AsyncClient, domain: str):
         return None, f"rdap.org {type(exc).__name__}: {exc}"
 
 
-async def _try_direct_rdap(client: httpx.AsyncClient, base_url: str, domain: str):
+async def _try_direct_rdap(client: httpx.AsyncClient, base_url: str, domain: str,
+                           timeout: float = DIRECT_RDAP_TIMEOUT):
     """Attempt lookup against a known RDAP base URL."""
     url = f"{base_url}domain/{domain}"
     try:
         r = await client.get(
             url,
             headers={"Accept": "application/rdap+json"},
-            timeout=DIRECT_RDAP_TIMEOUT,
+            timeout=timeout,
             follow_redirects=True,
         )
         if r.status_code == 200:
@@ -417,6 +657,35 @@ async def _try_direct_rdap(client: httpx.AsyncClient, base_url: str, domain: str
         return None, f"direct status {r.status_code}"
     except Exception as exc:
         return None, f"direct {type(exc).__name__}: {exc}"
+
+
+async def _paced_rdap(client: httpx.AsyncClient, base_url: Optional[str], domain: str, left,
+                      label: str, attempts: list):
+    """One paced RDAP request (base_url None = rdap.org). Returns the RDAP JSON or None."""
+    host = "rdap.org" if base_url is None else _host_of(base_url)
+    if _cooling(host):
+        attempts.append(f"{label}: {host} cooling down")
+        return None
+    if left() < 1.0 or not await _take(host, left):
+        attempts.append(f"{label}: {host} busy, no time left")
+        return None
+    try:
+        t = max(0.5, min(RDAP_ORG_TIMEOUT if base_url is None else DIRECT_RDAP_TIMEOUT, left() - 0.2))
+        # httpx applies a timeout to each phase (connect, each read), so a server that trickles its
+        # answer could run past it; wait_for is the hard stop that keeps the chain in budget.
+        try:
+            if base_url is None:
+                data, err = await asyncio.wait_for(_try_rdap_org(client, domain, timeout=t), t + 0.2)
+            else:
+                data, err = await asyncio.wait_for(_try_direct_rdap(client, base_url, domain, timeout=t), t + 0.2)
+        except asyncio.TimeoutError:
+            data, err = None, f"Timeout after {t:.1f}s"
+    finally:
+        _give(host)
+    attempts.append(f"{label}: {'ok' if data else err}")
+    if not data and err and _THROTTLE.search(err):
+        _cool(host, err)
+    return data
 
 
 async def get_whois(domain: str) -> dict:
@@ -435,62 +704,68 @@ async def get_whois(domain: str) -> dict:
 async def _whois_exact(domain: str) -> dict:
     """Return WHOIS/RDAP data for *domain* using a 4-tier fallback chain.
 
-    Tiers:
-      1. rdap.org universal redirect (HTTPS)
-      2. IANA RDAP bootstrap -> direct RDAP query (HTTPS)
-      3. Hardcoded RDAP base for ~22 common TLDs (HTTPS)
+    Tiers (each registry asked at most once per lookup, paced per host, see the module docstring):
+      1. IANA RDAP bootstrap -> the TLD's own RDAP server (HTTPS)
+      2. Hardcoded RDAP base for ~22 common TLDs, when it differs from tier 1 (HTTPS)
+      3. rdap.org universal redirect, only when the IANA bootstrap can't be loaded (HTTPS)
       4. Port-43 socket WHOIS (TCP/43, IANA referral for unknown TLDs)
     """
     domain = domain.strip().lower().rstrip(".")
     tld = domain.rsplit(".", 1)[-1] if "." in domain else domain
     attempts: list = []
+    deadline = time.monotonic() + WHOIS_BUDGET
 
-    async with httpx.AsyncClient(
-        timeout=httpx.Timeout(12.0, connect=3.0),
-        headers={"User-Agent": "domain-intel/0.3 (+rdap)"},
-    ) as client:
+    def left() -> float:
+        return deadline - time.monotonic()
 
-        # --- Tier 1: rdap.org ---
-        data, err = await _try_rdap_org(client, domain)
-        attempts.append(f"rdap.org: {'ok' if data else err}")
-        if data:
-            out = _parse_rdap(data)
-            out["_source"] = "rdap.org"
-            return out
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(12.0, connect=3.0),
+            headers={"User-Agent": "domain-intel/0.3 (+rdap)"},
+        ) as client:
+            bootstrap = await _fetch_iana_bootstrap(client)
+            base = _rdap_server_for_tld(bootstrap, tld) if bootstrap else None
+            if not bootstrap:
+                attempts.append("iana: bootstrap fetch failed")
+            elif not base:
+                attempts.append(f"iana[{tld}]: tld not in registry")
+            fallback = _FALLBACK_RDAP_SERVERS.get(tld)
 
-        # --- Tier 2: IANA bootstrap -> direct RDAP ---
-        bootstrap = await _fetch_iana_bootstrap(client)
-        if bootstrap:
-            base = _rdap_server_for_tld(bootstrap, tld)
+            # --- Tier 1: the registry's own RDAP server, from IANA's bootstrap file ---
             if base:
-                data, err = await _try_direct_rdap(client, base, domain)
-                attempts.append(f"iana[{tld}]: {'ok' if data else err}")
+                data = await _paced_rdap(client, base, domain, left, f"iana[{tld}]", attempts)
                 if data:
                     out = _parse_rdap(data)
                     out["_source"] = f"iana-bootstrap:{base}"
                     return out
-            else:
-                attempts.append(f"iana[{tld}]: tld not in registry")
-        else:
-            attempts.append("iana: bootstrap fetch failed")
 
-        # --- Tier 3: hardcoded fallback for common TLDs ---
-        fallback = _FALLBACK_RDAP_SERVERS.get(tld)
-        if fallback:
-            data, err = await _try_direct_rdap(client, fallback, domain)
-            attempts.append(f"fallback[{tld}]: {'ok' if data else err}")
-            if data:
-                out = _parse_rdap(data)
-                out["_source"] = f"fallback:{fallback}"
-                return out
-        else:
-            attempts.append(f"fallback[{tld}]: no hardcoded entry")
+            # --- Tier 2: hardcoded fallback for common TLDs (only a different server) ---
+            if fallback and fallback != base:
+                data = await _paced_rdap(client, fallback, domain, left, f"fallback[{tld}]", attempts)
+                if data:
+                    out = _parse_rdap(data)
+                    out["_source"] = f"fallback:{fallback}"
+                    return out
 
-    # --- Tier 4: port-43 socket WHOIS (outside the httpx client context) ---
-    parsed, msg = await _try_port43_whois(domain, tld)
-    attempts.append(msg)
-    if parsed:
-        return parsed
+            # --- Tier 3: rdap.org, only when the IANA bootstrap couldn't be loaded ---
+            if not bootstrap:
+                data = await _paced_rdap(client, None, domain, left, "rdap.org", attempts)
+                if data:
+                    out = _parse_rdap(data)
+                    out["_source"] = "rdap.org"
+                    return out
+
+        # --- Tier 4: port-43 socket WHOIS (outside the httpx client context) ---
+        if left() > 0.7:
+            parsed, msg = await _try_port43_whois(domain, tld, left)
+            attempts.append(msg)
+            if parsed:
+                return parsed
+        else:
+            attempts.append(f"port43[{tld}]: no time left")
+    except asyncio.CancelledError:
+        log.warning("whois_cancelled domain=%s attempts=%s", domain, attempts)
+        raise
 
     log.warning("whois_all_sources_failed domain=%s attempts=%s", domain, attempts)
     return {

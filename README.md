@@ -96,7 +96,7 @@ In Claude (web, desktop and mobile), add it in one click from the [Claude direct
 claude mcp add --transport http domain-intelligence https://oti-labs.com/mcp
 ```
 
-Tools: `domain_lookup`, `whois_lookup`, `dns_records`, `ssl_certificate`, `subdomains`, `email_security`, and `check_usage` (lookups left and when they reset; doesn't use a lookup). Setup for Cursor, VS Code, Windsurf and Claude Desktop is in [`mcp/README.md`](mcp/README.md).
+Tools: `domain_lookup`, `whois_lookup`, `dns_records`, `ssl_certificate`, `subdomains`, `email_security`, and `check_usage` (lookups left and when they reset; doesn't use a lookup). Setup for Grok Build (formerly Cursor), VS Code, Devin Desktop (formerly Windsurf) and Claude Desktop is in [`mcp/README.md`](mcp/README.md).
 
 ---
 
@@ -122,10 +122,14 @@ Pass the bare hostname as the path parameter (no scheme, no path). Punycode (`xn
 ## How each lookup works
 
 **WHOIS: 4-tier fallback.** The response's `_source` field names the tier that answered.
-1. `rdap.org` universal redirect
-2. IANA RDAP bootstrap, then the TLD's own RDAP server (bootstrap cached 24 h)
-3. Fixed RDAP base URLs for 22 common TLDs, in case the bootstrap is slow
-4. Port-43 socket WHOIS with 61 TLD-specific servers (all major gTLDs plus many ccTLDs without RDAP, such as .fr, .nl, .au, .ca, .jp, .ru, .cn, .br, .es, .it and .ch). For an unmapped TLD the client asks `whois.iana.org` and follows its referral.
+1. IANA RDAP bootstrap, then the TLD's own RDAP server (bootstrap cached 24 h)
+2. Fixed RDAP base URLs for 23 common TLDs, where they differ from the bootstrap's
+3. `rdap.org` universal redirect, only if the IANA bootstrap can't be loaded (it redirects from the same data)
+4. Port-43 socket WHOIS with 53 TLD-specific servers (gTLDs that still run one plus many ccTLDs without RDAP, such as .fr, .nl, .au, .ca, .jp, .ru, .cn, .br, .it, .tr and .edu). For an unmapped TLD the client asks `whois.iana.org` and follows its referral. The parser reads "Key: value" lines, block layouts (values indented under a heading) and JPRS "[Key] value" lines; contact blocks are skipped.
+
+Not every registry can be read. .es (answers WHOIS only from addresses the registry has authorised), .gr (no public WHOIS server) and .hu (no registration data over WHOIS) return an `error` whose `attempts` say why. .ch, .li, .info, .app and .dev come from RDAP only. The .ie registry allows about 200 WHOIS queries a day from one address: .ie answers are cached 24 hours, and past the limit .ie lookups come back without registration data for up to a day. A short "daily limit" or "not permitted" answer is treated as a refusal, never as "no such domain".
+
+Each registry is asked at most once per lookup. Requests to any one registry are capped at two at a time and spaced 0.3 s apart (per worker), and a registry that answers 429 or 5xx, times out or won't connect is skipped for 30 seconds in favour of port 43. The whole chain stops at 7.5 s.
 
 Registrant contact details are not returned. Some registries (for example .uk and .nl) redact most fields by policy.
 
@@ -225,9 +229,9 @@ Needs Redis; the default is `redis://127.0.0.1:6379/0`. Put Caddy or nginx in fr
 ```
 app/
   main.py             Routes, auth middleware, demo endpoint
-  cache.py            Redis cache (per-section TTLs; errors are not cached)
+  cache.py            Redis cache (per-section TTLs, .ie WHOIS 24 h; errors are not cached)
   dns_lookup.py       A, AAAA, MX, TXT, NS, CAA, SOA
-  whois_lookup.py     rdap.org -> IANA bootstrap -> 22 RDAP servers -> port-43 WHOIS (61 servers + IANA referral)
+  whois_lookup.py     IANA bootstrap -> 23 RDAP servers -> port-43 WHOIS (53 servers + IANA referral), paced per registry
   ssl_lookup.py       Live TLS handshake
   subdomains.py       passive DNS (THC, RapidDNS), history, DNS brute-force, liveness, wildcard filter, pools
   email_security.py   SPF, DMARC (with the registered domain's policy for hostnames), DKIM (29 selectors)

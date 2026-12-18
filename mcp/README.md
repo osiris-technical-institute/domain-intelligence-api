@@ -37,7 +37,7 @@ These work without a key. To use a key, add the header shown at the end of this 
 claude mcp add --transport http domain-intelligence https://oti-labs.com/mcp
 ```
 
-**Cursor** (`~/.cursor/mcp.json`)
+**Grok Build (formerly Cursor)** (`~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project)
 
 ```json
 {
@@ -49,26 +49,28 @@ claude mcp add --transport http domain-intelligence https://oti-labs.com/mcp
 }
 ```
 
-**VS Code** (`.vscode/mcp.json`)
+**VS Code** (`~/.copilot/mcp-config.json` through MCP: Add Server > Global > Copilot Global, or `.mcp.json` at the workspace root)
 
 ```json
 {
-  "servers": {
+  "mcpServers": {
     "domain-intelligence": {
       "type": "http",
-      "url": "https://oti-labs.com/mcp"
+      "url": "https://oti-labs.com/mcp",
+      "tools": ["*"]
     }
   }
 }
 ```
 
-**Windsurf** (`~/.codeium/windsurf/mcp_config.json`)
+**Devin Desktop (formerly Windsurf)** (`~/.config/devin/mcp_config.json`, `%APPDATA%\devin\mcp_config.json` on Windows, or `.devin/mcp_config.json` in a project)
 
 ```json
 {
   "mcpServers": {
     "domain-intelligence": {
-      "serverUrl": "https://oti-labs.com/mcp"
+      "url": "https://oti-labs.com/mcp",
+      "transport": "http"
     }
   }
 }
@@ -87,7 +89,7 @@ claude mcp add --transport http domain-intelligence https://oti-labs.com/mcp
 }
 ```
 
-**Adding a key.** Claude Code: append `--header "X-OTI-Key: YOUR_KEY"`. Cursor, VS Code and Windsurf: add `"headers": { "X-OTI-Key": "YOUR_KEY" }` next to the URL. `mcp-remote`: add `"--header", "X-OTI-Key:YOUR_KEY"` to `args`. For a RapidAPI key, use `X-RapidAPI-Key` as the header name instead.
+**Adding a key.** Claude Code: append `--header "X-OTI-Key: YOUR_KEY"`. Grok Build, VS Code and Devin Desktop: add `"headers": { "X-OTI-Key": "YOUR_KEY" }` next to the URL. `mcp-remote`: add `"--header", "X-OTI-Key:YOUR_KEY"` to `args`. For a RapidAPI key, use `X-RapidAPI-Key` as the header name instead.
 
 ## Example prompts
 
