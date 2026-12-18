@@ -28,7 +28,7 @@
     },
     {
       "name": "WHOIS",
-      "description": "Registration data: rdap.org, IANA RDAP bootstrap, 22 fallback RDAP servers, then port-43 WHOIS for 61 TLDs plus IANA referral"
+      "description": "Registration data: the TLD's own RDAP server from the IANA bootstrap, 23 fallback RDAP servers, then port-43 WHOIS for 53 TLDs plus IANA referral (rdap.org only if the bootstrap can't be loaded)"
     },
     {
       "name": "DNS",
@@ -185,7 +185,7 @@
                       "NS-423.AWSDNS-52.COM",
                       "NS-705.AWSDNS-24.NET"
                     ],
-                    "_source": "rdap.org"
+                    "_source": "iana-bootstrap:https://rdap.verisign.com/com/v1/"
                   },
                   "subdomains": {
                     "count": 371,
@@ -299,7 +299,7 @@
     "/domain/{domain}/whois": {
       "get": {
         "summary": "WHOIS / RDAP registration data",
-        "description": "Tries rdap.org, then the IANA RDAP bootstrap and the TLD's RDAP server, then 22 fixed RDAP servers, then port-43 WHOIS (61 TLD-specific servers, many ccTLDs without RDAP, IANA referral for unmapped TLDs). `_source` names the tier that answered. Registrant contact details are not returned; some registries (.uk, .nl) redact most fields by policy. For a hostname below a registered domain (mail.example.com) the record is the registered domain's, with `registered_domain` and a `note` saying so. Cached 1 h.",
+        "description": "Tries the TLD's own RDAP server (from the IANA bootstrap), then 23 fixed RDAP servers, then port-43 WHOIS (53 TLD-specific servers, many ccTLDs without RDAP, IANA referral for unmapped TLDs); rdap.org only if the IANA bootstrap can't be loaded. `_source` names the tier that answered. No WHOIS data for .es, .gr or .hu: their registries publish none we can use, and the answer is an `error` whose `attempts` say why. Registrant contact details are not returned; some registries (.uk, .nl) redact most fields by policy. For a hostname below a registered domain (mail.example.com) the record is the registered domain's, with `registered_domain` and a `note` saying so. Cached 1 h; .ie answers 24 h, because the .ie registry allows about 200 lookups a day.",
         "operationId": "whois",
         "tags": [
           "WHOIS"
@@ -352,7 +352,7 @@
                     "NS-423.AWSDNS-52.COM",
                     "NS-705.AWSDNS-24.NET"
                   ],
-                  "_source": "rdap.org",
+                  "_source": "iana-bootstrap:https://rdap.verisign.com/com/v1/",
                   "report_url": "https://oti-labs.com/report/stripe.com"
                 }
               }
@@ -865,7 +865,7 @@
                       "NS-423.AWSDNS-52.COM",
                       "NS-705.AWSDNS-24.NET"
                     ],
-                    "_source": "rdap.org"
+                    "_source": "iana-bootstrap:https://rdap.verisign.com/com/v1/"
                   },
                   "subdomains": {
                     "count": 371,
@@ -1200,7 +1200,7 @@
           },
           "_source": {
             "type": "string",
-            "description": "Tier that answered, e.g. rdap.org, iana-bootstrap:..., fallback:..., port43:whois.nic.fr"
+            "description": "Tier that answered, e.g. iana-bootstrap:https://rdap.nic.fr/, fallback:..., port43:whois.nic.fr, or rdap.org when the IANA bootstrap couldn't be loaded"
           },
           "registered": {
             "type": "boolean",
