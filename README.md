@@ -180,9 +180,12 @@ Every option includes every endpoint. All options: <https://oti-labs.com/domain-
 
 | Pack | Price | Per 1,000 requests |
 |------|-------|--------------------|
+| 25,000 credits | $5 | $0.20 |
 | 50,000 credits | $10 | $0.20 |
 | 150,000 credits | $25 | $0.17 |
 | 1,000,000 credits | $100 | $0.10 |
+
+Or pick any amount from $5; the [pricing page](https://oti-labs.com/domain-intelligence-api#pricing) shows how many credits it buys.
 
 **Bulk lists on Apify:** paste a list of domains and pay per domain checked: [Domain Enrichment](https://apify.com/otilabs/domain-enrichment) ($3 per 1,000), [WHOIS & Domain Age](https://apify.com/otilabs/whois-domain-age) and [Email Security Audit](https://apify.com/otilabs/email-security-audit) ($1.50 per 1,000).
 

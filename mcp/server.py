@@ -78,18 +78,20 @@ PROVIDER_LABEL = {"anthropic": "Claude", "openai": "ChatGPT", "smithery": "Smith
 OWN_KEY_HINT = {
     "anthropic": ("add this server directly in your client with your own key as a header instead of using Claude's "
                   "hosted connector, e.g. claude mcp add --transport http domain-intelligence https://oti-labs.com/mcp "
-                  "--header \"X-OTI-Key: oti_...\" (Cursor, VS Code and Windsurf take the same header)"),
-    "openai": ("add this server directly in a client that can send headers (Claude Code, Cursor, VS Code, Windsurf) "
+                  "--header \"X-OTI-Key: oti_...\" (VS Code, Grok Build (formerly Cursor) and "
+                  "Devin Desktop (formerly Windsurf) take the same header)"),
+    "openai": ("add this server directly in a client that can send headers (Claude Code, VS Code, Grok Build "
+               "(formerly Cursor), Devin Desktop (formerly Windsurf)) "
                "with your own key as X-OTI-Key, instead of ChatGPT's hosted connector"),
     "smithery": "add an API key in this server's connection settings on Smithery (the X-RapidAPI-Key field takes both kinds of key)",
 }
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 # OTI Labs keys (prepaid packs, metered keys) are checked and charged by the API itself.
 OTI_KEY_PREFIX = "oti_"
 KEYS_URL = "https://oti-labs.com/domain-intelligence-api#pricing"   # every way to get a key
 FREE_KEY_URL = "https://oti-labs.com/free-api-key"   # free OTI Labs key by email
 KEY_OPTIONS = (f"a free OTI Labs key (1,000 lookups a month, just an email, no card: {FREE_KEY_URL}), "
-               "a free RapidAPI key, or prepaid OTI Labs credits (from $10 for 50,000 lookups, no subscription)")
+               "a free RapidAPI key, or prepaid OTI Labs credits (from $5 for 25,000 lookups, no subscription)")
 LISTING = ("https://rapidapi.com/osiris-technical-institute-osiris-technical-institute-default"
            "/api/domain-intelligence-api")
 PRICING = LISTING + "/pricing"
@@ -434,7 +436,7 @@ async def _call(ctx: Context, path: str, params: dict | None = None) -> dict[str
             "Quota or rate limit reached (HTTP 429). The free RapidAPI plan allows 1,000 requests a "
             "month. For more: a free OTI Labs key adds another 1,000 a month (just an email: "
             f"{FREE_KEY_URL}); RapidAPI PRO is $9.99/mo for 50,000; prepaid OTI Labs credits start at "
-            f"$10 for 50,000 with no subscription: {KEYS_URL}")
+            f"$5 for 25,000 with no subscription: {KEYS_URL}")
     return _parse(r)
 
 

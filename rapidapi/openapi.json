@@ -980,7 +980,7 @@
                 },
                 "example": {
                   "error": "demo_rate_limit_exceeded",
-                  "message": "Demo limit is 5 req/IP/day. For more, use an API key: a free OTI Labs key (1,000 requests a month, just an email: https://oti-labs.com/free-api-key), prepaid credits from $10, or a RapidAPI plan (all options: https://oti-labs.com/domain-intelligence-api#pricing). The full report for example.com is free with no daily limit: https://oti-labs.com/report/example.com",
+                  "message": "Demo limit is 5 req/IP/day. For more, use an API key: a free OTI Labs key (1,000 requests a month, just an email: https://oti-labs.com/free-api-key), prepaid credits from $5, or a RapidAPI plan (all options: https://oti-labs.com/domain-intelligence-api#pricing). The full report for example.com is free with no daily limit: https://oti-labs.com/report/example.com",
                   "report_url": "https://oti-labs.com/report/example.com",
                   "retry_after_seconds": 51840,
                   "subscribe_url": "https://oti-labs.com/domain-intelligence-api#pricing"
