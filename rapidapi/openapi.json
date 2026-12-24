@@ -185,6 +185,9 @@
                       "NS-423.AWSDNS-52.COM",
                       "NS-705.AWSDNS-24.NET"
                     ],
+                    "dnssec": false,
+                    "abuse_email": "abuse@safenames.net",
+                    "abuse_phone": "+44.1908200022",
                     "_source": "iana-bootstrap:https://rdap.verisign.com/com/v1/"
                   },
                   "subdomains": {
@@ -352,6 +355,9 @@
                     "NS-423.AWSDNS-52.COM",
                     "NS-705.AWSDNS-24.NET"
                   ],
+                  "dnssec": false,
+                  "abuse_email": "abuse@safenames.net",
+                  "abuse_phone": "+44.1908200022",
                   "_source": "iana-bootstrap:https://rdap.verisign.com/com/v1/",
                   "report_url": "https://oti-labs.com/report/stripe.com"
                 }
@@ -865,6 +871,9 @@
                       "NS-423.AWSDNS-52.COM",
                       "NS-705.AWSDNS-24.NET"
                     ],
+                    "dnssec": false,
+                    "abuse_email": "abuse@safenames.net",
+                    "abuse_phone": "+44.1908200022",
                     "_source": "iana-bootstrap:https://rdap.verisign.com/com/v1/"
                   },
                   "subdomains": {
@@ -1184,6 +1193,27 @@
               "type": "string"
             },
             "description": "EPP status codes"
+          },
+          "dnssec": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "true when the domain is signed with DNSSEC, false when it isn't, null when the registry doesn't say"
+          },
+          "abuse_email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The registrar's public abuse address, or null when the registry doesn't give one"
+          },
+          "abuse_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The registrar's public abuse phone number, or null when the registry doesn't give one"
           },
           "handle": {
             "type": [

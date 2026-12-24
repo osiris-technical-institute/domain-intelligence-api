@@ -19,7 +19,7 @@ The plugin connects Claude to one hosted MCP server, `https://oti-labs.com/mcp`.
 | Tool | Returns |
 |---|---|
 | `domain_lookup` | Everything below in one call, plus whether the domain is registered |
-| `whois_lookup` | Registrar, created, updated and expiry dates, nameservers, status (RDAP, with port-43 WHOIS fallback). A hostname gets its registered domain's record |
+| `whois_lookup` | Registrar, created, updated and expiry dates, nameservers, status, plus DNSSEC and the registrar's abuse contact (not in Claude's hosted connector yet) (RDAP, with port-43 WHOIS fallback). A hostname gets its registered domain's record |
 | `dns_records` | A, AAAA, MX, TXT, NS, CAA and SOA records, and the network behind each address |
 | `ssl_certificate` | The live certificate: issuer, validity dates, days until expiry, SANs |
 | `subdomains` | Live hosts with their IPs and networks, plus names seen in certificate logs and passive DNS |

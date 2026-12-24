@@ -16,7 +16,7 @@ An [MCP](https://modelcontextprotocol.io) server that gives AI agents and assist
 | Tool | What it returns |
 |---|---|
 | `domain_lookup` | Everything below in one call. Big subdomain lists are trimmed (`subdomain_limit`, default 50). |
-| `whois_lookup` | Registrar, created/updated/expiry dates, nameservers, status. RDAP first, port-43 WHOIS fallback. A hostname such as `mail.example.com` gets its registered domain's record. |
+| `whois_lookup` | Registrar, created/updated/expiry dates, nameservers, status, plus DNSSEC and the registrar's abuse contact (not in Claude's hosted connector yet). RDAP first, port-43 WHOIS fallback. A hostname such as `mail.example.com` gets its registered domain's record. |
 | `dns_records` | A, AAAA, MX, TXT, NS, CAA and SOA records, and the network (ASN and organisation) behind each address. |
 | `ssl_certificate` | Live TLS handshake: issuer, validity dates, `days_until_expiry`, SANs, signature algorithm. |
 | `subdomains` | Live hosts with IPs and networks, all names found (live first), collapsed infrastructure pools. `wait=true` waits for every source. |
