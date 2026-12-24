@@ -21,12 +21,15 @@ left (keyless allowance or key credits) without using a lookup.
 Run:  uvicorn server:app --host 127.0.0.1 --port 8002 --proxy-headers
 Test against a local API instead of RapidAPI: set DI_API_BASE and DI_PROXY_SECRET.
 """
+import asyncio
 import datetime
 import hashlib
 import ipaddress
 import json
 import os
 import re
+import sqlite3
+import sys
 import time
 from typing import Annotated, Any
 
@@ -50,6 +53,11 @@ INTERNAL_SECRET = os.environ.get("RAPIDAPI_PROXY_SECRET", "")
 REDIS_URL = os.environ.get("REDIS_URL", "redis://127.0.0.1:6379/0")
 KEY_PREFIX = os.environ.get("MCP_KEYLESS_PREFIX", "mcp:keyless")   # tests use their own prefix
 USAGE_PREFIX = os.environ.get("MCP_USAGE_PREFIX", "mcp:usage")       # daily tool-call stats, all sources
+# One row per tool call, in SQLite. Off unless set; production sets it in the systemd unit and not in the
+# shared env file, so a test copy can't write to the live log.
+CALLS_DB = os.environ.get("MCP_CALLS_DB", "")
+CALLS_KEEP_DAYS = 120
+CLIENT_NAME = os.environ.get("MCP_CLIENT_NAME", "oti-labs-domain-intelligence-mcp")   # tests use their own name
 KEYLESS_MONTHLY = int(os.environ.get("MCP_KEYLESS_MONTHLY", "1000"))
 KEYLESS_PER_MINUTE = int(os.environ.get("MCP_KEYLESS_PER_MINUTE", "10"))
 # Hosted clients call from their provider's shared egress addresses, so each provider gets one
@@ -85,7 +93,7 @@ OWN_KEY_HINT = {
                "with your own key as X-OTI-Key, instead of ChatGPT's hosted connector"),
     "smithery": "add an API key in this server's connection settings on Smithery (the X-RapidAPI-Key field takes both kinds of key)",
 }
-VERSION = "1.5.2"
+VERSION = "1.5.4"
 # OTI Labs keys (prepaid packs, metered keys) are checked and charged by the API itself.
 OTI_KEY_PREFIX = "oti_"
 KEYS_URL = "https://oti-labs.com/domain-intelligence-api#pricing"   # every way to get a key
@@ -147,6 +155,13 @@ def _http() -> httpx.AsyncClient:
     return _client
 
 
+def _err(outcome: str, message: str) -> ToolError:
+    """A ToolError that also says, for the call log, why the lookup gave no result."""
+    e = ToolError(message)
+    e.outcome = outcome
+    return e
+
+
 def _clean_domain(domain: str) -> str:
     d = (domain or "").strip().lower()
     d = re.sub(r"^[a-z][a-z0-9+.-]*://", "", d)       # drop a scheme
@@ -181,12 +196,19 @@ def _rds():
     return _redis
 
 
+def _hold_new_fields(ctx: Context) -> bool:
+    """WHOIS fields added in R34 stay out of Claude's hosted connector while its directory listing edit
+    is in review; every other client gets them. R8 removes this."""
+    ip = ((ctx.headers or {}).get("x-forwarded-for") or "").split(",")[0].strip()
+    return _bucket(ip, ctx.headers)[1] == "anthropic"
+
+
 async def _fetch(ctx: Context, path: str, params: dict | None = None) -> dict[str, Any]:
     """An OTI Labs key (oti_...): the API directly, paid from the key's credits. Any other key (or
     test mode): the API through RapidAPI. No key: keyless quota."""
     key = _api_key(ctx)
     kind = "oti" if key.startswith(OTI_KEY_PREFIX) else ("rapidapi" if key or TEST_PROXY_SECRET else "keyless")
-    ok = False
+    outcome, t0 = "failed", time.monotonic()
     try:
         if kind == "oti":
             data = await _call_oti(key, path, params)
@@ -194,24 +216,76 @@ async def _fetch(ctx: Context, path: str, params: dict | None = None) -> dict[st
             data = await _call(ctx, path, params)
         else:
             data = await _keyless(ctx, path, params)
-        ok = True
+        outcome = "ok"
         # The API adds report_url (a link to the domain's web report) to every answer since R7. Tool results
         # leave it out until the Claude directory listing says so; 1.6.0 passes it through.
         if isinstance(data, dict):
             data.pop("report_url", None)
+            if _hold_new_fields(ctx):
+                for rec in (data, data.get("whois")):
+                    if isinstance(rec, dict):
+                        for k in ("dnssec", "abuse_email", "abuse_phone"):
+                            rec.pop(k, None)
         return data
+    except ToolError as e:
+        outcome = getattr(e, "outcome", "failed")
+        raise
     finally:
-        await _track(ctx, path, kind, ok)
+        await _track(ctx, _tool_name(path), kind, outcome, key, int((time.monotonic() - t0) * 1000))
+
+
+async def _domain(ctx: Context, domain: str, tool: str) -> str:
+    """The cleaned domain. A name that isn't valid costs no lookup, but the call log still shows it."""
+    try:
+        return _clean_domain(domain)
+    except ToolError:
+        key = _api_key(ctx)
+        kind = "oti" if key.startswith(OTI_KEY_PREFIX) else ("rapidapi" if key or TEST_PROXY_SECRET else "keyless")
+        await _track(ctx, tool, kind, "invalid", key, 0)
+        raise
 
 
 _TOOL_BY_SEGMENT = {"whois": "whois_lookup", "dns": "dns_records", "ssl": "ssl_certificate",
                     "subdomains": "subdomains", "email-security": "email_security"}
 
 
-async def _track(ctx: Context, path: str, kind: str, ok: bool) -> None:
-    """Daily tool-call stats for every source (keyless, OTI key, RapidAPI key): calls, outcome, tool,
-    and per caller a one-way hash of (quota bucket, user agent) with the user agent, so reports can
-    tell assistant apps from directory probers. No keys, domains or addresses are stored."""
+def _tool_name(path: str) -> str:
+    if path.startswith("/lookup/"):
+        return "domain_lookup"
+    return _TOOL_BY_SEGMENT.get(path.rstrip("/").rsplit("/", 1)[-1], "other")
+
+
+def _log_error(what: str, e: Exception) -> None:
+    print(f"{datetime.datetime.now(datetime.timezone.utc):%Y-%m-%dT%H:%M:%SZ} {what} not written: "
+          f"{type(e).__name__}: {str(e)[:200]}", file=sys.stderr, flush=True)
+
+
+_pruned = None   # the UTC day old rows were last removed
+
+
+def _write_call(row: tuple) -> None:
+    global _pruned
+    c = sqlite3.connect(CALLS_DB, timeout=5, isolation_level=None)
+    try:
+        if _pruned != row[0][:10]:
+            c.execute("PRAGMA journal_mode=WAL")
+            c.execute("CREATE TABLE IF NOT EXISTS mcp_calls(ts TEXT NOT NULL, tool TEXT NOT NULL, source TEXT NOT NULL, "
+                      "outcome TEXT NOT NULL, ms INTEGER NOT NULL, caller TEXT NOT NULL, app TEXT NOT NULL, key_hash TEXT)")
+            c.execute("CREATE INDEX IF NOT EXISTS mcp_calls_ts ON mcp_calls(ts)")
+            old = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=CALLS_KEEP_DAYS)
+            c.execute("DELETE FROM mcp_calls WHERE ts < ?", (old.strftime("%Y-%m-%dT%H:%M:%SZ"),))
+            _pruned = row[0][:10]
+        c.execute("INSERT INTO mcp_calls VALUES(?,?,?,?,?,?,?,?)", row)
+    finally:
+        c.close()
+
+
+async def _track(ctx: Context, tool: str, kind: str, outcome: str, key: str = "", ms: int = 0) -> None:
+    """Record a tool call, whatever its source and outcome: in the daily counters and, when MCP_CALLS_DB is
+    set, as one row in the call log. The caller is a one-way hash of (quota bucket, user agent) kept with the
+    user agent, so reports can tell assistant apps from directory probers. An OTI Labs key is kept as the
+    same one-way hash the key store uses. No keys, domains or addresses are stored. A failed write never
+    fails the lookup, but it is reported in the service log."""
     try:
         h = ctx.headers or {}
         ip = (h.get("x-forwarded-for") or "").split(",")[0].strip()
@@ -221,25 +295,37 @@ async def _track(ctx: Context, path: str, kind: str, ok: bool) -> None:
         if not ua and h.get("cf-worker"):   # Cloudflare's name for the calling Worker's owner (can't be faked)
             ua = "cf-worker " + h.get("cf-worker", "")[:60]
         ua = re.sub(r"[\r\n|]", " ", ua or "-")[:100]
-        tool = "domain_lookup" if path.startswith("/lookup/") else _TOOL_BY_SEGMENT.get(path.rstrip("/").rsplit("/", 1)[-1], "other")
-        day = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+        now = datetime.datetime.now(datetime.timezone.utc)
         caller = hashlib.sha256(f"{bucket}|{ua}".encode()).hexdigest()[:16]
-        k, kc = f"{USAGE_PREFIX}:{day}", f"{USAGE_PREFIX}:callers:{day}"
+    except Exception as e:
+        _log_error("MCP call", e)
+        return
+    try:
+        k, kc = f"{USAGE_PREFIX}:{now:%Y-%m-%d}", f"{USAGE_PREFIX}:callers:{now:%Y-%m-%d}"
         p = _rds().pipeline()
-        p.hincrby(k, "calls", 1)
-        p.hincrby(k, "ok" if ok else "refused_or_failed", 1)
-        p.hincrby(k, f"src:{src}", 1)
-        p.hincrby(k, f"tool:{tool}", 1)
-        p.hincrby(kc, f"{caller}|{src}|{ua}", 1)
+        if outcome == "invalid":   # no lookup was made, so it stays out of the lookup totals
+            p.hincrby(k, "meta:invalid", 1)
+        else:
+            p.hincrby(k, "calls", 1)
+            p.hincrby(k, "ok" if outcome == "ok" else "refused_or_failed", 1)
+            p.hincrby(k, f"src:{src}", 1)
+            p.hincrby(k, f"tool:{tool}", 1)
+            p.hincrby(kc, f"{caller}|{src}|{ua}", 1)
+            p.expire(kc, 120 * 86400)
         p.expire(k, 120 * 86400)
-        p.expire(kc, 120 * 86400)
         await p.execute()
-    except Exception:
-        pass
+    except Exception as e:
+        _log_error("MCP counter", e)
+    if CALLS_DB:
+        key_hash = hashlib.sha256(key.encode()).hexdigest() if kind == "oti" else None
+        try:
+            await asyncio.to_thread(_write_call, (now.strftime("%Y-%m-%dT%H:%M:%SZ"), tool, src, outcome, ms, caller, ua, key_hash))
+        except Exception as e:
+            _log_error("MCP call log", e)
 
 
 async def _call_oti(key: str, path: str, params: dict | None) -> dict[str, Any]:
-    headers = {"X-OTI-Key": key, "User-Agent": f"oti-labs-domain-intelligence-mcp/{VERSION}"}
+    headers = {"X-OTI-Key": key, "User-Agent": f"{CLIENT_NAME}/{VERSION}"}
     try:
         r = await _http().get(f"{INTERNAL_BASE}{path}", params=params or None, headers=headers)
     except httpx.TimeoutException:
@@ -251,9 +337,9 @@ async def _call_oti(key: str, path: str, params: dict | None) -> dict[str, Any]:
             detail = r.json().get("detail") or ""
         except ValueError:
             detail = ""
-        raise ToolError(detail or f"The OTI Labs key was rejected (HTTP {r.status_code}): {KEYS_URL}")
+        raise _err("no_credits" if r.status_code == 402 else "bad_key", detail or f"The OTI Labs key was rejected (HTTP {r.status_code}): {KEYS_URL}")
     if r.status_code == 429:
-        raise ToolError("Too many requests per minute for this key. Wait a moment and try again.")
+        raise _err("limit", "Too many requests per minute for this key. Wait a moment and try again.")
     data = _parse(r)
     left = r.headers.get("x-credits-remaining")
     free = r.headers.get("x-free-remaining")
@@ -330,20 +416,20 @@ async def _keyless(ctx: Context, path: str, params: dict | None) -> dict[str, An
         pipe.incr(minute_key); pipe.expire(minute_key, 120)
         if (await pipe.execute())[0] > per_minute:
             if provider:
-                raise ToolError(f"Keyless lookups through {label} share a limit of {per_minute} a "
+                raise _err("limit", f"Keyless lookups through {label} share a limit of {per_minute} a "
                                 "minute. Wait a moment and try again.")
-            raise ToolError(f"Keyless use is limited to {per_minute} lookups a minute. Wait a "
+            raise _err("limit", f"Keyless use is limited to {per_minute} lookups a minute. Wait a "
                             f"moment, or send an API key as X-OTI-Key or X-RapidAPI-Key: {KEYS_URL}")
         pipe = r.pipeline()
         pipe.incr(month_key); pipe.expire(month_key, 40 * 86400)
         used = (await pipe.execute())[0]
         if used > monthly:
             if provider:
-                raise ToolError(
+                raise _err("limit",
                     f"The keyless pool shared by everyone using this server through {label} ({monthly:,} "
                     f"lookups a month) is used up. To keep going, {OWN_KEY_HINT[provider]}. Free key "
                     f"(1,000 lookups a month, just an email): {FREE_KEY_URL}. Other options: {KEYS_URL}")
-            raise ToolError(
+            raise _err("limit",
                 f"The {monthly:,} free keyless lookups for this month are used up. To keep going, send "
                 f"an API key: {KEY_OPTIONS}. Send an OTI Labs key as X-OTI-Key and a RapidAPI key as "
                 f"X-RapidAPI-Key. Keys: {KEYS_URL}")
@@ -353,7 +439,7 @@ async def _keyless(ctx: Context, path: str, params: dict | None) -> dict[str, An
             pipe = r.pipeline()
             pipe.decr(day_key); pipe.decr(month_key)   # a refused call doesn't count
             await pipe.execute()
-            raise ToolError(
+            raise _err("limit",
                 "Keyless capacity on this server is used up for today; it resets at 00:00 UTC. To keep "
                 f"going now, send an API key as X-OTI-Key or X-RapidAPI-Key: {KEY_OPTIONS}. {KEYS_URL}")
         counted = True
@@ -367,7 +453,7 @@ async def _keyless(ctx: Context, path: str, params: dict | None) -> dict[str, An
         raise
     except Exception:
         used = None   # Redis trouble: serve the call rather than fail it
-    headers = {"X-RapidAPI-Proxy-Secret": INTERNAL_SECRET, "User-Agent": "oti-labs-domain-intelligence-mcp/keyless"}
+    headers = {"X-RapidAPI-Proxy-Secret": INTERNAL_SECRET, "User-Agent": f"{CLIENT_NAME}/keyless"}
     try:
         resp = await _http().get(f"{INTERNAL_BASE}{path}", params=params or None, headers=headers)
     except httpx.HTTPError as e:
@@ -404,7 +490,7 @@ async def _refund(*keys: str) -> None:
 
 def _parse(r: httpx.Response) -> dict[str, Any]:
     if r.status_code == 400:
-        raise ToolError("The API rejected the domain as invalid.")
+        raise _err("rejected_name", "The API rejected the domain as invalid.")
     if r.status_code >= 400:
         raise ToolError(f"The API returned HTTP {r.status_code}. Try again in a moment.")
     try:
@@ -417,7 +503,7 @@ def _parse(r: httpx.Response) -> dict[str, Any]:
 async def _call(ctx: Context, path: str, params: dict | None = None) -> dict[str, Any]:
     key = _api_key(ctx)
     headers = {"X-RapidAPI-Key": key, "X-RapidAPI-Host": RAPIDAPI_HOST,
-               "User-Agent": "oti-labs-domain-intelligence-mcp/1.0"}
+               "User-Agent": f"{CLIENT_NAME}/1.0"}
     if TEST_PROXY_SECRET:
         headers["X-RapidAPI-Proxy-Secret"] = TEST_PROXY_SECRET
     try:
@@ -427,12 +513,12 @@ async def _call(ctx: Context, path: str, params: dict | None = None) -> dict[str
     except httpx.HTTPError as e:
         raise ToolError(f"Could not reach the API: {type(e).__name__}.")
     if r.status_code in (401, 403):
-        raise ToolError(
+        raise _err("bad_key",
             f"RapidAPI rejected the key (HTTP {r.status_code}). Make sure the key is subscribed to the "
             f"Domain Intelligence API (free plan: 1,000 requests a month): {PRICING}. Or use an OTI "
             f"Labs key (starts with oti_); a free one with 1,000 lookups a month is at {FREE_KEY_URL}")
     if r.status_code == 429:
-        raise ToolError(
+        raise _err("limit",
             "Quota or rate limit reached (HTTP 429). The free RapidAPI plan allows 1,000 requests a "
             "month. For more: a free OTI Labs key adds another 1,000 a month (just an email: "
             f"{FREE_KEY_URL}); RapidAPI PRO is $9.99/mo for 50,000; prepaid OTI Labs credits start at "
@@ -481,7 +567,7 @@ async def domain_lookup(domain: Domain, ctx: Context, wait: Wait = False,
     domain's policy (`email_security.dmarc.inherited_from`). `dns.networks` and the live hosts name
     the network (ASN and organisation) behind each address. Set wait=true to wait for every subdomain
     source (up to about 20 s) instead of the fast first result."""
-    d = _clean_domain(domain)
+    d = await _domain(ctx, domain, "domain_lookup")
     data = await _fetch(ctx, f"/lookup/{d}", {"wait": 1} if wait else None)
     data["subdomains"] = _trim_subdomains(data.get("subdomains"), _clamp(subdomain_limit))
     data["ssl"] = _trim_sans(data.get("ssl"))
@@ -498,7 +584,7 @@ async def whois_lookup(domain: Domain, ctx: Context) -> dict[str, Any]:
     Hostnames have no registration of their own: for a hostname below a registered domain (such as
     mail.example.com) the result is the registered domain's record, `registered_domain` names that
     domain and a `note` says so."""
-    d = _clean_domain(domain)
+    d = await _domain(ctx, domain, "whois_lookup")
     return await _fetch(ctx, f"/domain/{d}/whois")
 
 
@@ -510,7 +596,7 @@ async def dns_records(domain: Domain, ctx: Context) -> dict[str, Any]:
     `network` (the organisation, such as Cloudflare or Amazon). That is the hosting, cloud or CDN
     operator, which is not always the domain's owner, and not a location.
     If the domain isn't registered, the result also has `registered: false` and a `note` saying so."""
-    d = _clean_domain(domain)
+    d = await _domain(ctx, domain, "dns_records")
     return await _fetch(ctx, f"/domain/{d}/dns")
 
 
@@ -520,7 +606,7 @@ async def ssl_certificate(domain: Domain, ctx: Context) -> dict[str, Any]:
     """The certificate a domain serves on port 443, from a live TLS handshake: issuer, subject,
     valid_from, valid_to, days_until_expiry, SANs, signature algorithm and serial number.
     If the domain isn't registered, the result also has `registered: false` and a `note` saying so."""
-    d = _clean_domain(domain)
+    d = await _domain(ctx, domain, "ssl_certificate")
     return _trim_sans(await _fetch(ctx, f"/domain/{d}/ssl"))
 
 
@@ -534,7 +620,7 @@ async def subdomains(domain: Domain, ctx: Context, wait: Wait = False,
     first; `pools` summarises large shared-infrastructure zones. The first lookup of a domain is a fast
     snapshot and later ones are fuller; set wait=true to wait for every source (up to about 20 s).
     If the domain isn't registered, the result also has `registered: false` and a `note` saying so. The search is then skipped."""
-    d = _clean_domain(domain)
+    d = await _domain(ctx, domain, "subdomains")
     data = await _fetch(ctx, f"/domain/{d}/subdomains", {"wait": 1} if wait else None)
     return _trim_subdomains(data, _clamp(limit))
 
@@ -549,7 +635,7 @@ async def email_security(domain: Domain, ctx: Context) -> dict[str, Any]:
     its sp= policy if set, otherwise p=): `dmarc.present` stays false, `dmarc.inherited_from` names
     that domain and `dmarc.inherited_records` holds its record. SPF is never inherited.
     If the domain isn't registered, the result also has `registered: false` and a `note` saying so."""
-    d = _clean_domain(domain)
+    d = await _domain(ctx, domain, "email_security")
     return await _fetch(ctx, f"/domain/{d}/email-security")
 
 
@@ -608,7 +694,7 @@ async def _keyless_usage(ctx: Context) -> dict[str, Any]:
 
 async def _oti_usage(ctx: Context, key: str) -> dict[str, Any]:
     ip = ((ctx.headers or {}).get("x-forwarded-for") or "").split(",")[0].strip()
-    headers = {"X-OTI-Key": key, "User-Agent": f"oti-labs-domain-intelligence-mcp/{VERSION}"}
+    headers = {"X-OTI-Key": key, "User-Agent": f"{CLIENT_NAME}/{VERSION}"}
     if ip:
         headers["X-Forwarded-For"] = ip   # the API rate-limits key checks per client, not per MCP server
     try:

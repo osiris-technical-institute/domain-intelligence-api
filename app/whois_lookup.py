@@ -203,6 +203,58 @@ _PORT43_QUERY = {"whois.jprs.jp": "{}/e"}
 _PORT43_IANA = "whois.iana.org"
 
 
+def _rdap_extras(data: dict) -> dict:
+    """DNSSEC (True / False, None when the registry doesn't say) and the registrar's abuse contact.
+    Never raises: an odd answer leaves the fields at None and the rest of the lookup untouched."""
+    out: dict = {"dnssec": None, "abuse_email": None, "abuse_phone": None}
+    try:
+        sec = data.get("secureDNS")
+        if isinstance(sec, dict):
+            if isinstance(sec.get("delegationSigned"), bool):
+                out["dnssec"] = sec["delegationSigned"]
+            elif sec.get("dsData") or sec.get("keyData"):
+                out["dnssec"] = True
+        for reg in data.get("entities") or []:
+            if "registrar" not in (reg.get("roles") or []):
+                continue
+            for ent in [reg, *(reg.get("entities") or [])]:
+                if "abuse" not in (ent.get("roles") or []):
+                    continue
+                for item in (ent.get("vcardArray") or [None, []])[1]:
+                    val = item[3][0] if isinstance(item[3], list) and item[3] else item[3]
+                    if not isinstance(val, str) or not val.strip():
+                        continue
+                    if item[0] == "email" and not out["abuse_email"] and "@" in val:
+                        out["abuse_email"] = val.strip()
+                    elif item[0] == "tel" and not out["abuse_phone"]:
+                        out["abuse_phone"] = val.strip().removeprefix("tel:")
+    except Exception as exc:
+        log.warning("rdap_extras_failed err=%s", exc)
+    return out
+
+
+_P43_DNSSEC = re.compile(r"^[ \t%*]*dnssec[ \t]*:[ \t]*([^\r\n]+)", re.I | re.M)
+_P43_ABUSE_EMAIL = re.compile(r"^[ \t]*registrar abuse contact email[ \t]*:[ \t]*([^\s@]+@[^\s@]+)", re.I | re.M)
+_P43_ABUSE_PHONE = re.compile(r"^[ \t]*registrar abuse contact phone[ \t]*:[ \t]*([+\d][^\r\n]*)", re.I | re.M)
+
+
+def _port43_extras(raw: str) -> dict:
+    """The same three fields from port-43 text, only where the registry names them outright."""
+    out: dict = {"dnssec": None, "abuse_email": None, "abuse_phone": None}
+    m = _P43_DNSSEC.search(raw)
+    if m:
+        v = re.sub(r"[^a-z]", "", m.group(1).lower())
+        if v in ("unsigned", "unsigneddelegation", "no", "inactive", "notsigned"):
+            out["dnssec"] = False
+        elif v in ("signed", "signeddelegation", "yes", "active"):
+            out["dnssec"] = True
+    m = _P43_ABUSE_EMAIL.search(raw)
+    out["abuse_email"] = m.group(1) if m else None
+    m = _P43_ABUSE_PHONE.search(raw)
+    out["abuse_phone"] = m.group(1).strip() if m else None
+    return out
+
+
 def _parse_rdap(data: dict) -> dict:
     """Normalise a raw RDAP response dict into our flat output shape."""
     events = {e.get("eventAction"): e.get("eventDate") for e in data.get("events", [])}
@@ -226,6 +278,7 @@ def _parse_rdap(data: dict) -> dict:
         "updated":     events.get("last changed"),
         "expires":     events.get("expiration"),
         "nameservers": [ns.get("ldhName") for ns in data.get("nameservers", [])],
+        **_rdap_extras(data),
     }
 
 
@@ -483,6 +536,7 @@ def _parse_port43(raw: str, domain: str) -> Optional[dict]:
     # Return None if we got essentially nothing useful (likely a thin registrar response)
     if not any([out["registrar"], out["created"], out["expires"], out["nameservers"], out["status"]]):
         return None
+    out.update(_port43_extras(raw))
     return out
 
 async def _query_port43(server: str, query: str, connect_timeout: float = PORT43_CONNECT_TIMEOUT,

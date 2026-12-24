@@ -12,6 +12,7 @@ A FastAPI service that runs the five lookups in parallel and returns one JSON ob
 - **Website and live demo:** <https://oti-labs.com/domain-intelligence-api>
 - **Free web report for any domain:** `https://oti-labs.com/report/{domain}`, e.g. <https://oti-labs.com/report/stripe.com>
 - **API keys and pricing:** <https://oti-labs.com/domain-intelligence-api#pricing> (free OTI Labs key, free RapidAPI key, prepaid credits, monthly RapidAPI plans, bulk lists on Apify)
+- **Check a list without code:** <https://oti-labs.com/bulk-domain-lookup> (paste or upload domains, download a spreadsheet; 25 at a time without a key, more with one)
 - **Free API key by email:** <https://oti-labs.com/free-api-key> (1,000 requests a month, no card, no marketplace account)
 - **OpenAPI spec:** [`rapidapi/openapi.json`](rapidapi/openapi.json)
 
@@ -105,7 +106,7 @@ Tools: `domain_lookup`, `whois_lookup`, `dns_records`, `ssl_certificate`, `subdo
 | Method | Path | Returns |
 |--------|------|---------|
 | `GET` | `/lookup/{domain}` | All five sections below, fetched in parallel. Supports `?wait=1`. |
-| `GET` | `/domain/{domain}/whois` | Registrar, registration/update/expiry dates, nameservers, status codes, registry handle, `_source`. A hostname gets its registered domain's record (`registered_domain`) |
+| `GET` | `/domain/{domain}/whois` | Registrar, registration/update/expiry dates, nameservers, status codes, DNSSEC (`dnssec`), the registrar's abuse contact (`abuse_email`, `abuse_phone`), registry handle, `_source`. A hostname gets its registered domain's record (`registered_domain`) |
 | `GET` | `/domain/{domain}/dns` | A, AAAA, MX, TXT, NS, CAA and SOA records (CNAME and PTR are not returned), plus `networks`: the ASN and organisation behind each A/AAAA address |
 | `GET` | `/domain/{domain}/ssl` | Live TLS handshake: issuer, subject, validity dates, `days_until_expiry`, serial number, every SAN, signature algorithm |
 | `GET` | `/domain/{domain}/subdomains` | Subdomains from CT logs, passive DNS and DNS brute-force, with live hosts (IP and network) separated from historical names. Supports `?wait=1`. |
