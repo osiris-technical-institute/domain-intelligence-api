@@ -25,18 +25,27 @@ over RDAP), and rdap.org is asked only when the IANA bootstrap can't be loaded
 host cools for LIMIT_COOLDOWN. The parser reads block layouts (.edu, .je/.gg,
 .eu, .it, .nl, .uk, .tr) and JPRS "[Key] value" lines (.jp, asked for English).
 Registrant and contact blocks are skipped: no contact data is returned.
+
+.nl (2026-12-29, R38): the registry's servers answered "ratelimit exceeded" to our
+IPv6 address from the first request and normally to our IPv4 address, so they are
+always asked over IPv4 (_IPV4_ONLY_HOSTS). They also take about one request a second
+from an address, RDAP and port 43 counted together, so every process shares one queue
+for them in Redis (_SHARED_LANE, SHARED_LANE_GAP seconds apart).
 """
 from datetime import datetime, timedelta, timezone
 import asyncio
 import time
 import logging
 import os
+import random
 import re
+import socket
 import urllib.parse
 from typing import Optional
 
 import httpx
 
+from app.cache import get_client
 from app.registration import registrable
 
 log = logging.getLogger("domain-intel.whois")
@@ -54,11 +63,15 @@ HOST_MAX_CONCURRENT = int(os.environ.get("WHOIS_HOST_MAX_CONCURRENT", "2"))
 HOST_MIN_INTERVAL   = float(os.environ.get("WHOIS_HOST_MIN_INTERVAL", "0.3"))
 HOST_COOLDOWN       = float(os.environ.get("WHOIS_HOST_COOLDOWN", "30"))
 LIMIT_COOLDOWN      = float(os.environ.get("WHOIS_LIMIT_COOLDOWN", "3600"))   # "daily limit reached" etc.
+SHARED_LANE_GAP     = float(os.environ.get("WHOIS_SHARED_LANE_GAP", "1.2"))
 
 _inflight: dict = {}         # host -> requests running now (this worker)
 _next_start: dict = {}       # host -> monotonic time the next request may start
 _cool_until: dict = {}       # host -> monotonic time it may be asked again
 _THROTTLE = re.compile(r"status (?:429|5\d\d)\b|Timeout|ConnectError|RemoteProtocolError|no response")
+
+_IPV4_ONLY_HOSTS = {"rdap.sidn.nl", "whois.domain-registry.nl"}   # .nl, see the module docstring
+_SHARED_LANE = {"rdap.sidn.nl": "sidn", "whois.domain-registry.nl": "sidn"}   # host -> queue shared by all processes
 
 
 def _host_of(url: str) -> str:
@@ -70,15 +83,35 @@ def _cooling(host: str) -> bool:
 
 
 def _cool(host: str, why: str, seconds: Optional[float] = None) -> None:
-    seconds = HOST_COOLDOWN if seconds is None else seconds
+    if seconds is None:
+        # A shared-lane registry that says "too fast" answers again a second or two later.
+        too_fast = host in _SHARED_LANE and ("429" in why or "refused" in why)
+        seconds = 3.0 if too_fast else HOST_COOLDOWN
     if not _cooling(host):
         log.warning("whois_host_cooldown host=%s seconds=%s why=%s", host, seconds, why[:120])
     _cool_until[host] = max(_cool_until.get(host, 0.0), time.monotonic() + seconds)
 
 
+async def _shared_slot(lane: str, left) -> bool:
+    """Wait for this lane's next start, one per SHARED_LANE_GAP across every process. False if the
+    budget would run out first. If Redis can't be reached the lookup goes ahead."""
+    while True:
+        try:
+            if await get_client().set(f"whois:lane:{lane}", "1", px=int(SHARED_LANE_GAP * 1000), nx=True):
+                return True
+        except Exception as exc:
+            log.warning("whois_lane_failed lane=%s err=%s", lane, type(exc).__name__)
+            return True
+        if left() < 1.0:
+            return False
+        await asyncio.sleep(random.uniform(0.04, 0.1))
+
+
 async def _take(host: str, left) -> bool:
     """Wait for a free slot for *host* (concurrency cap and start spacing). False if the budget
     would run out first. No lock is held while waiting, so a cancelled lookup leaks nothing."""
+    if host in _SHARED_LANE and not await _shared_slot(_SHARED_LANE[host], left):
+        return False
     while True:
         now = time.monotonic()
         wait = _next_start.get(host, 0.0) - now
@@ -545,7 +578,8 @@ async def _query_port43(server: str, query: str, connect_timeout: float = PORT43
     read timeout: then whatever arrived is returned). Decoded text, or None if nothing came back."""
     try:
         reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(server, 43),
+            asyncio.open_connection(
+                server, 43, family=socket.AF_INET if server in _IPV4_ONLY_HOSTS else socket.AF_UNSPEC),
             timeout=connect_timeout,
         )
     except Exception as exc:
@@ -697,7 +731,18 @@ async def _try_rdap_org(client: httpx.AsyncClient, domain: str, timeout: float =
 
 async def _try_direct_rdap(client: httpx.AsyncClient, base_url: str, domain: str,
                            timeout: float = DIRECT_RDAP_TIMEOUT):
-    """Attempt lookup against a known RDAP base URL."""
+    """Attempt lookup against a known RDAP base URL (over IPv4 for _IPV4_ONLY_HOSTS)."""
+    if _host_of(base_url) in _IPV4_ONLY_HOSTS:
+        # Binding to 0.0.0.0 makes httpx connect over IPv4. A client of its own, so other lookups
+        # don't pay for building a second TLS context.
+        async with httpx.AsyncClient(
+            transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"), headers=client.headers,
+        ) as client4:
+            return await _get_rdap(client4, base_url, domain, timeout)
+    return await _get_rdap(client, base_url, domain, timeout)
+
+
+async def _get_rdap(client: httpx.AsyncClient, base_url: str, domain: str, timeout: float):
     url = f"{base_url}domain/{domain}"
     try:
         r = await client.get(
