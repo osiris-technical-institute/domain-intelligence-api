@@ -1398,8 +1398,11 @@
             "description": "All names, live first"
           },
           "live_count": {
-            "type": "integer",
-            "description": "Names that resolve now. Absent until the liveness check has run."
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Names that resolve now. null until the liveness check has run."
           },
           "live": {
             "type": "array",
