@@ -93,7 +93,7 @@ OWN_KEY_HINT = {
                "with your own key as X-OTI-Key, instead of ChatGPT's hosted connector"),
     "smithery": "add an API key in this server's connection settings on Smithery (the X-RapidAPI-Key field takes both kinds of key)",
 }
-VERSION = "1.5.4"
+VERSION = "1.5.5"
 # OTI Labs keys (prepaid packs, metered keys) are checked and charged by the API itself.
 OTI_KEY_PREFIX = "oti_"
 KEYS_URL = "https://oti-labs.com/domain-intelligence-api#pricing"   # every way to get a key
@@ -465,6 +465,9 @@ async def _keyless(ctx: Context, path: str, params: dict | None) -> dict[str, An
             await _refund(month_key, day_key)
         raise ToolError(f"The API returned HTTP {resp.status_code}. Try again in a moment.")
     data = _parse(resp)
+    if counted and _nothing_read(data):
+        await _refund(month_key, day_key)
+        used -= 1
     if used is not None:
         left = max(0, monthly - used)
         if provider:
@@ -476,6 +479,20 @@ async def _keyless(ctx: Context, path: str, params: dict | None) -> dict[str, An
                                 f"more a month, get a free OTI Labs key by email and send it as X-OTI-Key: "
                                 f"{FREE_KEY_URL}")
     return data
+
+
+_SECTIONS = ("dns", "whois", "ssl", "subdomains", "email_security")
+
+
+def _nothing_read(data: Any) -> bool:
+    """An answer with nothing in it but an error uses no lookup (the API does the same for keys). A domain
+    that isn't registered is an answer."""
+    if not isinstance(data, dict) or data.get("registered") is False:
+        return False
+    if "error" in data:
+        return True
+    parts = [data.get(k) for k in _SECTIONS]
+    return all(isinstance(p, dict) and "error" in p for p in parts)
 
 
 async def _refund(*keys: str) -> None:

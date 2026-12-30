@@ -33,7 +33,7 @@ There are two kinds of key. Both work on every endpoint and return the same JSON
 - **OTI Labs key** (`oti_...`): free with 1,000 requests a month at <https://oti-labs.com/free-api-key> (just an email), and prepaid credits can be added to it. Call `https://oti-labs.com` on the same paths and send the key as `X-OTI-Key` (or `Authorization: Bearer oti_...`).
 - **RapidAPI key:** free plan with 1,000 requests a month, or a monthly plan. Call `domain-intelligence-api.p.rapidapi.com`.
 
-With an OTI Labs key, each successful call uses one of the month's free requests first (they renew on the 1st, UTC), then one prepaid credit. Failed calls are free. Responses carry `X-Credits-Remaining`, plus `X-Free-Remaining` and `X-Free-Renews` on keys with a free allowance. Check a key at <https://oti-labs.com/my-key>.
+With an OTI Labs key, each successful call uses one of the month's free requests first (they renew on the 1st, UTC), then one prepaid credit. Failed calls are free, and so is an answer with nothing in it but an `error`. Responses carry `X-Credits-Remaining`, plus `X-Free-Remaining` and `X-Free-Renews` on keys with a free allowance. Check a key at <https://oti-labs.com/my-key>.
 
 ### With an OTI Labs key
 
@@ -49,7 +49,7 @@ r = requests.get("https://oti-labs.com/lookup/example.com",
 print(r.headers.get("X-Credits-Remaining"), r.json()["whois"]["registrar"])
 ```
 
-Each successful (2xx) response uses one credit and carries an `X-Credits-Remaining` header. Failed calls are refunded. A key with no credits left gets `402`; an unknown or revoked key gets `401`. Keys are limited to 120 requests a minute.
+Each successful call uses one credit, and responses carry an `X-Credits-Remaining` header. Failed calls, and answers with nothing in them but an `error`, use none. A key with no credits left gets `402`; an unknown or revoked key gets `401`. Keys are limited to 120 requests a minute.
 
 ### With a RapidAPI key
 
@@ -149,7 +149,7 @@ Registrant contact details are not returned. Some registries (for example .uk an
 - **Resolvers:** 8 public anycast resolvers by default. Set `SUBDOMAINS_RESOLVERS` and `SUBDOMAINS_RESOLVER_PORT` to use a local recursive resolver; if it stops answering, the public resolvers are used for 5 minutes.
 - **Wildcard detection:** random labels are resolved under the domain and each busy sub-zone. Where they answer, brute-force is skipped and names whose answer matches the catch-all don't count as live; the passive sources still run.
 - **Fast by default:** the response comes back after a ~3 s soft deadline. Slow sources keep running in the background and write the fuller result into the cache. `?wait=1` waits for every source instead, up to 22 s; a source still running then is marked `enriching` in `sources_used` and finishes in the background.
-- **Live vs historical:** a background pass resolves every discovered name (wildcard-aware) and adds `live`, a list of `{host, ip, asn, as_name, network}` for names that resolve now (`ip` is an IP or a CNAME target; the network fields are null for a CNAME target), and `live_count`. `subdomains` is ordered live-first. On a domain's first lookup this pass finishes after the response, so `live` appears in the cached result shortly after; until then `sources_used` includes `liveness: enriching`.
+- **Live vs historical:** a background pass resolves every discovered name (wildcard-aware) and adds `live`, a list of `{host, ip, asn, as_name, network}` for names that resolve now (`ip` is an IP or a CNAME target; the network fields are null for a CNAME target), and `live_count`. `subdomains` is ordered live-first. On a domain's first lookup this pass finishes after the response, so `live` appears in the cached result shortly after; until then `live_count` is null and `sources_used` includes `liveness: enriching`.
 - **Noise filtering:** large shared-infrastructure subtrees (for example `*.ns.cloudflare.com`) are collapsed into `pools` with a few representatives kept. DKIM/DMARC records and invalid hostnames are dropped.
 - **Output:** up to 2,000 names per response; `count` is always the full total. `sources_used` gives each source's status (`N found`, `enriching`, `rate-limited`, `unavailable`, `skipped`). `warnings` appears only when fewer than 20 names were found and some sources failed.
 
