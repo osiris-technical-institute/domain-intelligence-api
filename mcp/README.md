@@ -99,15 +99,6 @@ claude mcp add --transport http domain-intelligence https://oti-labs.com/mcp
 - "Who hosts the addresses behind mail.example.com, and is it covered by DMARC?"
 - "When do the SSL certificates for these 10 domains expire?"
 
-## Self-hosting
+## Source
 
-The server is one file. RapidAPI keys go through RapidAPI. OTI Labs keys (`oti_...`) go to `DI_INTERNAL_BASE`, which checks the key and its credits. Keyless calls go to `DI_INTERNAL_BASE` with `RAPIDAPI_PROXY_SECRET` and are counted in Redis (`REDIS_URL`):
-
-```bash
-pip install -r requirements.txt
-uvicorn server:app --host 127.0.0.1 --port 8002
-```
-
-To send keyed calls to your own copy of the API instead of RapidAPI, set `DI_API_BASE` (and `DI_PROXY_SECRET` if your API checks one).
-
-Keyless limits can be changed with `MCP_KEYLESS_MONTHLY`, `MCP_KEYLESS_PER_MINUTE`, `MCP_PROVIDER_MONTHLY`, `MCP_PROVIDER_PER_MINUTE` and `MCP_KEYLESS_DAILY_CEILING`. ChatGPT's connector addresses come from `chatgpt-connectors.json`, which `refresh_openai_ranges.py` downloads from OpenAI; run it once a day from cron. Without that file, ChatGPT calls are counted per IP. Claude's outbound range is built in.
+The server is one file, [`server.py`](server.py), under the MIT License. It passes each lookup to the Domain Intelligence API, which is a hosted service, so use the hosted address above: there is nothing to run. Keyless lookups and OTI Labs keys only work there.

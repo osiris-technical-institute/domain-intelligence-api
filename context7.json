@@ -1,0 +1,12 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "OTI Labs Domain Intelligence API",
+  "description": "Hosted API and MCP server for WHOIS/RDAP, DNS, SSL, subdomains and email security (SPF, DMARC, DKIM) of any domain, in one call. Free key with 1,000 lookups a month.",
+  "excludeFolders": [".github"],
+  "excludeFiles": ["SECURITY.md"],
+  "rules": [
+    "This is a hosted service: call https://oti-labs.com over HTTPS. There is nothing to install.",
+    "Send an OTI Labs key as the X-OTI-Key header. A free key is at https://oti-labs.com/free-api-key.",
+    "Use /lookup/{domain} for everything in one call. Each section can hold an error field, so check for it before reading the section."
+  ]
+}

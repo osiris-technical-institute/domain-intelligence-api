@@ -3,7 +3,7 @@
   "info": {
     "title": "Domain Intelligence API",
     "version": "0.10.0",
-    "description": "WHOIS/RDAP, DNS, SSL/TLS, subdomains and email security (SPF, DMARC, DKIM) for any domain, in one REST call. /lookup/{domain} runs all five lookups in parallel; each section is also its own endpoint. If one section fails it is returned as an object with an `error` field and the rest of the response is unaffected. Successful results are cached per section: DNS 5 min, WHOIS 1 h, SSL 6 h, subdomains 24 h, email security 1 h. Hostnames: a name below a registered domain (such as mail.example.com) has no registration of its own, so its WHOIS section is the registered domain's record (`registered_domain` names it), and if it has no DMARC record of its own it is covered by the registered domain's policy (`dmarc.inherited_from`, RFC 7489). Networks: A/AAAA addresses (`dns.networks`) and live subdomain hosts carry the network that announces them (ASN and organisation, from iptoasn.com data): the hosting, cloud or CDN operator, not a location. Every answer about a domain also has `report_url`, a link to the same result as a free web page (https://oti-labs.com/report/{domain}); a self-hosted copy has no report pages, so it leaves it out. Source code (MIT): https://github.com/osiris-technical-institute/domain-intelligence-api",
+    "description": "WHOIS/RDAP, DNS, SSL/TLS, subdomains and email security (SPF, DMARC, DKIM) for any domain, in one REST call. /lookup/{domain} runs all five lookups in parallel; each section is also its own endpoint. If one section fails it is returned as an object with an `error` field and the rest of the response is unaffected. Successful results are cached per section: DNS 5 min, WHOIS 1 h, SSL 6 h, subdomains 24 h, email security 1 h. Hostnames: a name below a registered domain (such as mail.example.com) has no registration of its own, so its WHOIS section is the registered domain's record (`registered_domain` names it), and if it has no DMARC record of its own it is covered by the registered domain's policy (`dmarc.inherited_from`, RFC 7489). Networks: A/AAAA addresses (`dns.networks`) and live subdomain hosts carry the network that announces them (ASN and organisation, from iptoasn.com data): the hosting, cloud or CDN operator, not a location. Every answer about a domain also has `report_url`, a link to the same result as a free web page (https://oti-labs.com/report/{domain}).",
     "x-rapidapi-category": "Cybersecurity",
     "contact": {
       "name": "OTI Labs support",
@@ -11,8 +11,8 @@
       "url": "https://oti-labs.com/domain-intelligence-api"
     },
     "license": {
-      "name": "MIT",
-      "url": "https://github.com/osiris-technical-institute/domain-intelligence-api/blob/main/LICENSE"
+      "name": "Hosted service, see the terms",
+      "url": "https://oti-labs.com/terms"
     }
   },
   "servers": [
@@ -1063,7 +1063,7 @@
           "report_url": {
             "type": "string",
             "format": "uri",
-            "description": "Link to the same result as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy has no report pages, so it leaves it out."
+            "description": "Link to the same result as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI)."
           },
           "registered": {
             "type": [
@@ -1250,7 +1250,7 @@
           "report_url": {
             "type": "string",
             "format": "uri",
-            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy leaves it out."
+            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI)."
           }
         }
       },
@@ -1320,7 +1320,7 @@
           "report_url": {
             "type": "string",
             "format": "uri",
-            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy leaves it out."
+            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI)."
           }
         }
       },
@@ -1375,7 +1375,7 @@
           "report_url": {
             "type": "string",
             "format": "uri",
-            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy leaves it out."
+            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI)."
           }
         }
       },
@@ -1446,7 +1446,7 @@
           "report_url": {
             "type": "string",
             "format": "uri",
-            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy leaves it out."
+            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI)."
           }
         }
       },
@@ -1600,7 +1600,7 @@
           "report_url": {
             "type": "string",
             "format": "uri",
-            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy leaves it out."
+            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI)."
           }
         }
       },
@@ -1642,7 +1642,7 @@
           "report_url": {
             "type": "string",
             "format": "uri",
-            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy leaves it out."
+            "description": "Only at the top level of a /domain/{domain}/... response, not inside /lookup's sections: link to the domain's full report as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI)."
           }
         }
       },
@@ -1655,7 +1655,7 @@
           "report_url": {
             "type": "string",
             "format": "uri",
-            "description": "Link to the same result as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI); a self-hosted copy has no report pages, so it leaves it out."
+            "description": "Link to the same result as a free web page, https://oti-labs.com/report/{domain}. Added by the hosted API (oti-labs.com and RapidAPI)."
           },
           "registered": {
             "type": [
