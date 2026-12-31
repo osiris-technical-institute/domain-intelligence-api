@@ -1,5 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
+  "url": "https://context7.com/osiris-technical-institute/domain-intelligence-api",
+  "public_key": "pk_UHrcLViZu99vFEkEJCBAs",
   "projectTitle": "OTI Labs Domain Intelligence API",
   "description": "Hosted API and MCP server for WHOIS/RDAP, DNS, SSL, subdomains and email security (SPF, DMARC, DKIM) of any domain, in one call. Free key with 1,000 lookups a month.",
   "excludeFolders": [".github"],
