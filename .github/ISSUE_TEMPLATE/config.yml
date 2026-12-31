@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Get a free API key
+    url: https://oti-labs.com/free-api-key
+    about: 1,000 lookups a month, just an email.
+  - name: Help with a key, plan or payment
+    url: https://oti-labs.com/support
+    about: Please don't post keys here. Issues are public.
